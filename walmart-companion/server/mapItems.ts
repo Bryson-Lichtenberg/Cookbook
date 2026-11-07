@@ -38,7 +38,7 @@ function mapOne(
   const food = textField(isRecord(raw.food) ? raw.food.name : undefined);
   const note = textField(raw.note);
   const displaySource = typeof raw.display === 'string' ? raw.display : '';
-  const displayName = nameFromDisplay(displaySource);
+  const displayName = nameFromDisplay(displaySource, raw.unit);
   const rawDisplay = displaySource.trim();
 
   let name: string;
@@ -110,10 +110,24 @@ function formatQuantity(quantity: number): string {
   return rounded.toFixed(3).replace(/\.?0+$/, '');
 }
 
-function nameFromDisplay(display: string): string {
+function nameFromDisplay(display: string, unit: unknown): string {
   const collapsed = collapse(display);
   if (!collapsed) return '';
-  return collapse(collapsed.replace(/^\d+(?:\.\d+)?(?=\s|$)\s*/, ''));
+  let rest = collapse(collapsed.replace(/^\d+(?:\.\d+)?(?=\s|$)\s*/, ''));
+  if (rest === collapsed || !isRecord(unit)) return rest;
+  const unitWords = [unit.name, unit.pluralName, unit.abbreviation, unit.pluralAbbreviation]
+    .map(textField)
+    .filter((word) => word !== '')
+    .sort((a, b) => b.length - a.length);
+  const lower = rest.toLowerCase();
+  for (const word of unitWords) {
+    const prefix = word.toLowerCase();
+    if (lower.startsWith(prefix) && /^\s/.test(rest.slice(prefix.length))) {
+      rest = collapse(rest.slice(prefix.length));
+      break;
+    }
+  }
+  return rest;
 }
 
 function resolveRecipeNames(refs: unknown, recipeNamesById: ReadonlyMap<string, string>): string[] | undefined {

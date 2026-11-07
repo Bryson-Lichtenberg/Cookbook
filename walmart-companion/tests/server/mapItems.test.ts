@@ -58,6 +58,28 @@ describe('mapShoppingItems', () => {
     expect(percent.name).toBe('2% milk');
     expect(percent.nameSource).toBe('display');
 
+    const withUnit = mapOne({
+      id: 'unit',
+      food: null,
+      note: '',
+      display: '1.5 lb butter',
+      quantity: 1.5,
+      unit: { name: 'pound', abbreviation: 'lb', useAbbreviation: true },
+    });
+    expect(withUnit.name).toBe('butter');
+    expect(withUnit.nameSource).toBe('display');
+    expect(withUnit.quantityText).toBe('1.5 lb');
+
+    const unitNotRepeated = mapOne({
+      id: 'unit-2',
+      food: null,
+      note: '',
+      display: '2 pounding mix',
+      quantity: 2,
+      unit: { name: 'pound' },
+    });
+    expect(unitNotRepeated.name).toBe('pounding mix');
+
     const onlyNumber = mapOne({ id: 'number', food: null, note: '', display: '3' });
     expect(onlyNumber.name).toBe('Unnamed item');
     expect(onlyNumber.nameSource).toBe('fallback');

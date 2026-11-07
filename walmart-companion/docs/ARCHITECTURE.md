@@ -51,7 +51,7 @@ Auth details:
 
 - Passcode from `COMPANION_PASSCODE`; compared in constant time.
 - Cookie `wc_session`: `HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000` (30 days), no `Secure` because the LAN is plain HTTP. The value is stateless (`expiry.hmacSHA256(secret, expiry)`), so it survives server restarts. Changing `COMPANION_SESSION_SECRET` logs everyone out.
-- Failed logins are rate limited per client IP: after 5 failures inside 15 minutes, further attempts get `429` with `retryAfterSeconds` for 5 minutes.
+- Failed logins are rate limited per socket address: after 5 failures inside 15 minutes, further attempts get `429` with `retryAfterSeconds` for 5 minutes. Under Docker Desktop for Mac every LAN client arrives from the VM gateway (`192.168.65.1`), so in practice the limit is global. That is accepted for a single-user app: it caps passcode guessing and only delays new sign-ins.
 - `POST` requests with an `Origin` header that does not match the request `Host` get `403 forbidden_origin`.
 - Login body limited to 4 KB; non-JSON or missing `passcode` gives `400`.
 
@@ -59,7 +59,7 @@ Mealie error mapping: network failure, timeout (8 s), or Mealie 5xx gives `503 m
 
 ## Item mapping rules (server)
 
-- `name`: trimmed `food.name` (`nameSource: 'food'`), else trimmed `note` (`'note'`), else `display` with a leading number stripped (`'display'`), else `"Unnamed item"` (`'fallback'`). Collapse internal whitespace. Never invent names.
+- `name`: trimmed `food.name` (`nameSource: 'food'`), else trimmed `note` (`'note'`), else `display` with a leading number and a directly following unit word for that item's unit stripped (`'display'`), else `"Unnamed item"` (`'fallback'`). Collapse internal whitespace. Never invent names.
 - `quantityText`: quantity formatted without trailing zeros (`1.5`, `2`, `0.25`), then the unit. Unit text is the abbreviation when `useAbbreviation` is true and one exists, otherwise the name. Use the plural form when the quantity is not 1 and a plural exists. A quantity of 0 or less with no unit gives `""`. A unit with no quantity gives just the unit.
 - `note`: trimmed `note`, omitted when empty or when it was used as `name`.
 - `label`: `label.name` when present. `checkedInMealie`: `checked`.

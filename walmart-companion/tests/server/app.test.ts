@@ -602,6 +602,10 @@ describe('companion API', () => {
         message: 'Too many login attempts. Try again later.',
         retryAfterSeconds: 300,
       });
+      const correctWhileLocked = await login(url, PASS);
+      expect(correctWhileLocked.status).toBe(429);
+      expect(correctWhileLocked.headers.get('set-cookie')).toBeNull();
+      await readBody(correctWhileLocked);
     });
 
     await withApp({ mealieUrl: 'http://127.0.0.1:9', now: () => now }, async ({ url }) => {
@@ -723,6 +727,8 @@ describe('static files', () => {
           '/%2e%2e%2fsentinel.txt',
           '/%00',
           '/hello%00.txt',
+          '/..%5csentinel.txt',
+          '/%5c..%5csentinel.txt',
         ];
         for (const attack of attacks) {
           const result = await rawRequest(url, 'GET', attack);
@@ -733,6 +739,8 @@ describe('static files', () => {
           expect(Object.keys(result.headers).some((key) => key.startsWith('access-control-'))).toBe(false);
           expect(result.headers['content-security-policy']).toBe(CSP);
         }
+        const doubleEncoded = await rawRequest(url, 'GET', '/%252e%252e/sentinel.txt');
+        expect(doubleEncoded.body).not.toContain(sentinel);
       });
     } finally {
       await rm(root, { recursive: true, force: true });

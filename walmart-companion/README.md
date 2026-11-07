@@ -61,7 +61,7 @@ The companion does not call Walmart APIs, scrape Walmart, embed Walmart pages, o
 
 - The Mealie API token is a dedicated token named `walmart-companion`. It lives only in `walmart-companion/.env` (git-ignored, mode 600) and inside the container. The browser never receives it.
 - Mealie tokens carry the full permissions of the user who created them. Mealie v3.30.0 has no read-only tokens. The companion server only sends `GET` requests. To revoke the token, delete `walmart-companion` under Mealie → Profile → API Tokens, then create a new one and update `.env`.
-- The login cookie is `HttpOnly` and `SameSite=Strict`. Five wrong passcodes from one device in 15 minutes lock that device out for 5 minutes. Cross-origin `POST`s are rejected, and no CORS headers are sent.
+- The login cookie is `HttpOnly` and `SameSite=Strict`. Five wrong passcodes in 15 minutes lock sign-in for 5 minutes, even with the right passcode. Docker Desktop makes every LAN device look like the same address (`192.168.65.1`), so the lock applies to **all devices**, not just the one that guessed wrong. Devices already signed in are not affected. Cross-origin `POST`s are rejected, and no CORS headers are sent.
 - Traffic is plain HTTP on the home network. Use it only on trusted Wi-Fi. Do not port-forward 9926 or put it behind a public tunnel.
 - Mac-only mode: set `COMPANION_BIND_HOST=127.0.0.1` in the root `.env`, then run `docker compose up -d walmart-companion`.
 
@@ -98,7 +98,7 @@ Layout:
 | "Mealie rejected the server credentials" | The `walmart-companion` token was deleted or expired. Create a new one in Mealie and update `MEALIE_API_TOKEN`, then run `docker compose up -d walmart-companion`. |
 | "Mealie offline" banner | Mealie is down or restarting. Check `docker compose ps`. Saved progress keeps working. |
 | "UI not built" | The image was built without the UI. Run `docker compose up -d --build walmart-companion`. |
-| Locked out after wrong passcodes | Wait 5 minutes, or restart the companion (the lockout is kept in memory). |
+| "Too many login attempts" | Wait 5 minutes, or run `docker compose restart walmart-companion` (the lockout is kept in memory; Mealie is not affected). |
 | List missing items | The companion shows what Mealie has. Tap **Refresh from Mealie**, then **Resume with updates**. |
 
 ## Known limitations
