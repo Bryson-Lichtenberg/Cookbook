@@ -24,7 +24,8 @@ import import_recipe as ir  # noqa: E402
 def same_number(expected, actual) -> bool:
     if expected is None:
         return actual in (None, 0)
-    return actual is not None and abs(float(expected) - float(actual)) < 1e-9
+    # Mealie stores ingredient quantities rounded to 3 decimal places (1/3 reads back as 0.333).
+    return actual is not None and round(float(expected), 3) == round(float(actual), 3)
 
 
 def check(document: dict, recipe: dict, client: ir.MealieClient) -> list[str]:
