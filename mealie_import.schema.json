@@ -93,10 +93,30 @@
         "importRecordId": {
           "type": "string",
           "minLength": 1,
-          "description": "Stable id for this source recipe. Re-import updates the Mealie recipe with this extras value."
-        }
+          "description": "Stable id for this source recipe: <sourceBookId>-p<first PDF page, zero-padded to 3 digits>-<recipe name slug>, e.g. creami-cravings-2025-p006-vanilla. Re-import updates the Mealie recipe with this extras value. Never change it after the first import."
+        },
+        "sourceBookId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "Short book slug plus publication or file year, e.g. creami-cravings-2025. The same value for every recipe in a book."
+        },
+        "sourceBookTitle": { "type": "string", "description": "Book title as printed on the cover or title page." },
+        "sourceFileName": { "type": "string", "description": "PDF file name in Google Drive, e.g. Creami Cravings - 2025-12-24.pdf." },
+        "sourcePdfPages": {
+          "type": "string",
+          "pattern": "^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$",
+          "description": "1-based PDF page index as the PDF viewer shows it, not the printed page number. One page (6), a range (6-7), or a list (6,9)."
+        },
+        "sourcePrintedPages": { "type": "string", "description": "Page numbers printed in the book, when visible. Omit when not printed." },
+        "sourceSection": { "type": "string", "description": "Book chapter or section containing the recipe, e.g. Base Flavors." },
+        "nutritionBasis": {
+          "type": "string",
+          "enum": ["per serving", "per pint", "per recipe", "per 100 g", "unknown"],
+          "description": "What the printed nutrition numbers describe. unknown when the page does not say."
+        },
+        "nutritionRawText": { "type": "string", "description": "Nutrition panel exactly as printed." }
       },
-      "description": "Copied onto the Mealie recipe extras map. Every value must be a string."
+      "description": "Copied onto the Mealie recipe extras map. Every value must be a string. Include every source field the page supports; omit a key rather than sending an empty string."
     },
     "settings": {
       "type": "object",
@@ -125,7 +145,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["name"],
-      "description": "Mealie CreateIngredientFood reduced to a name. Do not include an id. Use the plain, consistent catalog name for the ingredient (e.g. 'fat-free milk', not 'skim milk' in one book and 'nonfat milk' in another): shopping-list items merge only when the food is identical.",
+      "description": "Mealie CreateIngredientFood reduced to a name. Do not include an id. Lower case and singular (egg, not eggs; for 2 cloves garlic the food is garlic and the unit is clove). No brand, no preparation words (chopped, melted, softened go in note). Keep qualifiers that change what you buy (fat-free milk, brown sugar, greek yogurt). Use the same name in every book (fat-free milk, not skim milk in one book and nonfat milk in another): shopping-list items merge only when the food is identical.",
       "properties": {
         "name": { "type": "string", "minLength": 1 }
       }
@@ -134,7 +154,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["name"],
-      "description": "Mealie CreateIngredientUnit reduced to a name and optional abbreviation. Do not include an id. Prefer the catalog word (gram, teaspoon, pinch) and put g or tsp in abbreviation. Lines merge on the shopping list only within one dimension: mass units convert to each other, volume units convert to each other, count units (pinch, can, clove) merge only with the same unit. When a book prints both mass and volume, use the mass unit and keep the volume in note.",
+      "description": "Mealie CreateIngredientUnit reduced to a name and optional abbreviation. Do not include an id. Use a singular name from this server's catalog: gram, kilogram, milligram, ounce, pound, milliliter, centiliter, liter, cup, tablespoon, teaspoon, fluid ounce, pint, quart, gallon, pinch, dash, splash, can, clove, bunch, sprig, head, pack, serving. A printed oz is ounce (mass) unless the book prints fl oz. Put g or tsp in abbreviation. Lines merge on the shopping list only within one dimension: mass units convert to each other, volume units convert to each other, count units (pinch, can, clove) merge only with the same unit. When a book prints both mass and volume, use the mass unit and keep the volume in note.",
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "abbreviation": { "type": ["string", "null"] }

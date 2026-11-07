@@ -264,7 +264,8 @@ class MealieClient:
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.units: list[dict] | None = None
-        self.foods: dict[str, dict] = {}
+        self.foods: dict[str, dict] | None = None
+        self.created: list[str] = []
 
     def call(self, method: str, path: str, payload: object | None = None, query: dict | None = None) -> object:
         url = self.base_url + path
@@ -313,47 +314,57 @@ class MealieClient:
         if not isinstance(created, dict) or "id" not in created:
             raise ImportError(f"Creating unit {unit['name']!r} did not return an id.")
         self.units = None
+        self.created.append(f"unit {unit['name'].strip()!r}")
         return {"id": created["id"], "name": created.get("name") or unit["name"].strip()}
+
+    def load_foods(self) -> dict[str, dict]:
+        """Index the whole food catalog by normalized name, then plural name and aliases.
+
+        A name match wins over a plural or alias match, so "eggs" finds the food "egg"
+        unless a food is literally named "eggs".
+        """
+        if self.foods is None:
+            items: list[dict] = []
+            page_number = 1
+            while True:
+                page = self.call("GET", "/api/foods", query={"page": page_number, "perPage": 500})
+                items.extend(items_of(page))
+                if page_number >= int(page.get("total_pages") or 1):
+                    break
+                page_number += 1
+            index: dict[str, dict] = {}
+            for item in items:
+                key = normalize(str(item.get("name") or ""))
+                if key:
+                    index.setdefault(key, {"id": item["id"], "name": item["name"]})
+            for item in items:
+                others = [item.get("pluralName")]
+                others += [alias.get("name") for alias in item.get("aliases") or [] if isinstance(alias, dict)]
+                for value in others:
+                    key = normalize(value) if isinstance(value, str) else ""
+                    if key:
+                        index.setdefault(key, {"id": item["id"], "name": item["name"]})
+            self.foods = index
+        return self.foods
 
     def resolve_food(self, food: dict | None, create: bool) -> dict | None:
         if food is None:
             return None
         name = food["name"].strip()
         key = normalize(name)
-        if key in self.foods:
-            return self.foods[key]
-        found = self._find_food(key)
-        if found:
-            self.foods[key] = found
-            return found
+        foods = self.load_foods()
+        if key in foods:
+            return foods[key]
         if not create:
             return None
         created = self.call("POST", "/api/foods", {"name": name, "description": ""})
         if not isinstance(created, dict) or "id" not in created:
             raise ImportError(f"Creating food {name!r} did not return an id.")
         resolved = {"id": created["id"], "name": created.get("name") or name}
-        self.foods[key] = resolved
-        self.foods[normalize(resolved["name"])] = resolved
+        foods[key] = resolved
+        foods.setdefault(normalize(resolved["name"]), resolved)
+        self.created.append(f"food {name!r}")
         return resolved
-
-    def _find_food(self, normalized_name: str) -> dict | None:
-        page = self.call("GET", "/api/foods", query={"search": normalized_name, "page": 1, "perPage": 50})
-        for item in items_of(page):
-            if normalize(str(item.get("name", ""))) == normalized_name:
-                return {"id": item["id"], "name": item["name"]}
-        quoted = urllib.parse.quote(f'name_normalized = "{normalized_name}"', safe="")
-        try:
-            filtered = request_json(
-                "GET",
-                f"{self.base_url}/api/foods?page=1&perPage=10&queryFilter={quoted}",
-                self.token,
-            )
-        except ImportError:
-            return None
-        for item in items_of(filtered):
-            if normalize(str(item.get("name", ""))) == normalized_name:
-                return {"id": item["id"], "name": item["name"]}
-        return None
 
     def find_existing_slug(self, name: str, record_id: str) -> str | None:
         page = self.call("GET", "/api/recipes", query={"search": name, "page": 1, "perPage": 50})
@@ -572,21 +583,44 @@ def summarize(base_url: str, recipe: dict) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Import one recipe JSON file into local Mealie.")
-    parser.add_argument("recipe_json", type=Path)
+    parser = argparse.ArgumentParser(description="Import recipe JSON files into local Mealie, one recipe per file.")
+    parser.add_argument("recipe_json", type=Path, nargs="+")
     parser.add_argument("--base-url", default=os.environ.get("MEALIE_BASE_URL", "http://127.0.0.1:9925"))
     parser.add_argument("--token", default=None, help="API token. Prefer MEALIE_TOKEN or .mealie-token.")
+    parser.add_argument("--validate-only", action="store_true", help="Check every file and exit without contacting Mealie.")
     args = parser.parse_args()
+    documents = []
+    failed = False
+    for path in args.recipe_json:
+        try:
+            documents.append((path, validate(json.loads(path.read_text()))))
+        except (OSError, json.JSONDecodeError, ImportError) as exc:
+            print(f"error: {path}: {exc}", file=sys.stderr)
+            failed = True
+    if failed:
+        return 1
+    if args.validate_only:
+        for path, _ in documents:
+            print(f"valid: {path}")
+        return 0
     try:
-        document = validate(json.loads(args.recipe_json.read_text()))
         client = MealieClient(args.base_url, load_token(args.token))
-        recipe = upsert(client, document)
-        verify_example(recipe)
-        summarize(args.base_url.rstrip("/"), recipe)
-    except (OSError, json.JSONDecodeError, ImportError) as exc:
+    except ImportError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    return 0
+    status = 0
+    try:
+        for path, document in documents:
+            print(f"== {path}")
+            recipe = upsert(client, document)
+            verify_example(recipe)
+            summarize(args.base_url.rstrip("/"), recipe)
+    except (OSError, ImportError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        status = 1
+    for entry in client.created:
+        print(f"created {entry}; check Mealie → Data Management that it does not duplicate an existing entry")
+    return status
 
 
 if __name__ == "__main__":

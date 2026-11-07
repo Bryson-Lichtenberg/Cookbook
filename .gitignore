@@ -9,3 +9,6 @@ walmart-companion/.env
 node_modules/
 dist/
 coverage/
+
+# Copies staged for upload (e.g. Google Drive)
+exports/

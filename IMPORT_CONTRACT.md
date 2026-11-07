@@ -1,109 +1,165 @@
-# Mealie recipe import contract
+# Mealie recipe import contract (v1)
 
-This is the single-recipe contract for ChatGPT Work. It targets the local Mealie **v3.30.0** API at `http://127.0.0.1:9925`. It is not a bulk importer.
+ChatGPT reads a cookbook page and writes **one JSON document per recipe** that validates against `mealie_import.schema.json`. Cursor runs `import_recipe.py` on those files. The importer validates each document, resolves food and unit ids against the Mealie catalog, writes the recipe, and reads it back. No model touches the data after ChatGPT writes it.
 
-ChatGPT writes one JSON document per recipe that validates against `mealie_import.schema.json`. `import_recipe.py` checks that document, resolves food and unit ids, and writes the recipe. No second model call is involved.
+Tested against the local Mealie **v3.30.0** API (`http://127.0.0.1:9925`) with the Vanilla recipe (Creami Cravings, PDF page 6) and an overlapping-ingredient shopping-list test on 2026-11-07.
 
-The worked example is `example_mealie_recipe.json`, built from `data/mealie/recipes/example_creami_vanilla.canonical.json` (Vanilla, Creami Cravings page 6).
+| File | Purpose |
+|---|---|
+| `mealie_import.schema.json` | JSON Schema (draft 2020-12) every recipe file must satisfy. Field descriptions are part of the contract. |
+| `example_mealie_recipe.json` | The Vanilla recipe in contract form. Imported and verified. |
+| `import_recipe.py` | Deterministic importer. Python 3.10+, standard library only. Keep it next to the schema; it reads the schema file. |
+| `IMPORT_CONTRACT.md` | This file: the rules the schema cannot express, and the tested limitations. |
 
-## What Mealie actually accepts
+## Workflow
 
-Inspected from this server's OpenAPI schema (`/openapi.json`, OpenAPI 3.1.0, Mealie v3.30.0).
+**ChatGPT** writes one file per recipe, named `<importRecordId>.json`. The file holds only the JSON object: no commentary and no Markdown fence. Every rule below applies. When the page is unclear, record that in the `Import review` note rather than guessing.
 
-| Write | Schema | Role |
-|---|---|---|
-| `POST /api/recipes` | `CreateRecipe` | `name` only. Response is the new slug string. |
-| `PUT /api/recipes/{slug}` | `RecipeIn` | Full recipe, including ingredients, steps, nutrition, tags, tools, notes, extras, and settings. |
-| `GET /api/recipes/{slug}` | `Recipe` | Read-back used to verify the import. Accepts a slug or an id. |
-| `GET/POST /api/foods` | `CreateIngredientFood` | Food catalog. Create requires `name`. |
-| `GET/POST /api/units` | `CreateIngredientUnit` | Unit catalog. This instance already has gram (`g`), teaspoon (`tsp`), and pinch. |
-
-`RecipeIngredient` stores one `quantity` number, one `unit`, one `food`, a `note`, `originalText`, a section `title`, and `substitutions`. A substitution is a `substituteFoodId` and/or a `note`. `RecipeStep` requires `text` and may include `title`, `summary`, and `durationSeconds` (integer ≥ 1). `Nutrition` values are strings: `calories`, `carbohydrateContent`, `fatContent`, `proteinContent`, and the other standard keys. There is no nutrition basis field. `RecipeSettings.showNutrition` defaults to false.
-
-On update, Mealie will also match or create a food or unit from a nested `{name}`. This importer resolves ids itself before the PUT, and it does not fuzzy-merge names. `fat-free milk` stays distinct from `milk`.
-
-## File shape
-
-Required: `name`, `recipeIngredient`, `recipeInstructions`, `extras.importRecordId`.
-
-Use Mealie's camelCase names. Omit ids, slugs, `referenceId`, and `display`. Food and unit objects contain a name only (units may also include `abbreviation`).
+**Cursor** imports a batch:
 
 ```bash
-# Token from Mealie → user menu → API tokens. Do not commit it.
+# Token: Mealie → user menu → API tokens. Never commit it or put it in a recipe file.
 export MEALIE_BASE_URL=http://127.0.0.1:9925
-export MEALIE_TOKEN='paste-token-here'
-python3 import_recipe.py example_mealie_recipe.json
+export MEALIE_TOKEN='paste-token-here'        # or save it in a gitignored .mealie-token file
+python3 import_recipe.py --validate-only batch/*.json   # offline check of every file
+python3 import_recipe.py batch/*.json                   # import; stops at the first failure
 ```
 
-A gitignored `.mealie-token` file in this directory is used when `MEALIE_TOKEN` is unset. Re-running the same file updates the recipe whose `extras.importRecordId` matches, among recipes found by a name search.
+Re-running a file updates the recipe with the same `extras.importRecordId`, so imports are safe to repeat. The importer prints `created food …` / `created unit …` for every catalog entry it adds. Check those after each batch; a near-duplicate food will split the shopping list.
 
-## Deterministic transforms
+## Rules for ChatGPT
 
-- Match a unit by normalized name, plural name, abbreviation, or alias. `gram` / `g` resolves to the existing gram unit. A unit that does not exist is created. The shared gram unit on this server does not display its abbreviation, so the recipe page shows `400 grams` rather than `400 g`. `originalText` still has the printed `400g`. The importer does not change that unit, because the setting applies to every recipe.
-- Match a food by exact normalized name: lower case, accents removed, hyphens turned into spaces. Otherwise create it.
-- A substitution food is linked with `substituteFoodId` only when that food already exists. An unknown substitute is stored as a note and is not added to the catalog.
-- `optional: true` is prefixed onto the ingredient note. Mealie has no optional flag.
-- Empty `display` is sent so Mealie builds the display line.
-- Unknown servings and yield are sent as `0`, because Mealie turns null into 0.
-- `settings` keys in the file override the recipe's current settings. Other settings are left as Mealie has them.
+### Source references and identity
 
-## Limitations
+- `extras.importRecordId`: `<sourceBookId>-p<first PDF page, 3 digits>-<recipe slug>`, for example `creami-cravings-2025-p006-vanilla`. It must be unique and must not change once imported.
+- `extras.sourceBookId` (`creami-cravings-2025`), `sourceBookTitle`, `sourceFileName`, `sourcePdfPages` (1-based page in the PDF viewer: `6`, `6-7`, `6,9`), `sourcePrintedPages` when the book prints page numbers, and `sourceSection`. All extras values are strings. Omit a key instead of sending `""`.
+- `orgURL`: the Google Drive link of the source PDF.
+- `name`: the recipe title as printed. Do not add the book name.
 
-These cannot be represented as structured Mealie fields. The example shows the chosen fallback.
+### Ingredient identity (food)
 
-**Quantity ranges.** `quantity` is one number. `40-45g sweetener` is stored with `quantity: null`, unit gram, and the range in `note` and `originalText`. Do not invent a midpoint. The shopping list will not get a numeric amount for that line. Mealie also hides the unit on screen when quantity is empty, so the note is what the cook sees (`sweetener 40-45 g; type not specified`).
+Shopping-list lines merge only when the **food is the same Mealie record**. Food names are the main data-quality lever.
 
-**Vague amounts.** A printed "pinch", "dash", or "splash" with no number is `quantity: 1` plus that unit. Mealie only prints the unit when quantity is set. `originalText` keeps the source wording (`A pinch of salt`).
+- Lower case and singular: `egg`, `graham cracker`, `garlic`. The importer also matches the catalog's plural names, so `eggs` finds `egg`. Singular is still the rule.
+- The food is what you buy. Preparation goes in `note` (`chopped`, `melted`, `room temperature`). So do brands (`Fairlife`) and unstated types (`type not specified`).
+- Keep qualifiers that change the product: `fat-free milk`, `brown sugar`, `greek yogurt`, `heavy cream`.
+- Use the same name in every book. The importer matches exactly after normalization (case, accents, punctuation, and hyphens are ignored, so `fat free milk` = `fat-free milk`). It never fuzzy-matches. `skim milk` and `nonfat milk` would each become a new food that never merges with `fat-free milk`.
+- Names already in this Mealie catalog include `fat-free milk`, `milk`, `sweetener`, `vanilla bean paste`, `vanilla extract`, `salt`, `xanthan gum`, `cinnamon`, `cocoa`, `sugar`, `brown sugar`, `confectioners sugar`, `egg`, `butter`, `heavy cream`, `cream cheese`, `greek yogurt`, `peanut butter`, `flour`, `almond flour`. Prefer these spellings.
+- A line with no purchasable food (`Topping:` on its own line) is not an ingredient. Use it as the `title` of the lines that follow.
+- `substitutions`: `{ "food": { "name": … } }` for a printed alternative (`or extract` → `vanilla extract`). It links only when that food already exists. Otherwise it is kept as note text.
 
-**One unit per line.** `5g (1 tsp)` keeps grams as the unit. The other measure stays in the note. The same applies to `1g (¼ tsp)` of xanthan gum.
+### Units
 
-**Optional ingredients.** The boolean is only in this contract. Mealie stores the word `optional` in the note.
+Use these singular unit names. They are this server's catalog, and the importer matches them by name, plural, or abbreviation:
 
-**Ingredient sections.** Mealie has a title on each ingredient line, not a nested group. Repeat `title` on every line in a section. Null means unlabeled. This recipe's source section was not printed as an ingredient heading, so every title is null. `Base Flavors` is a tag.
+| Dimension | Units | Merge behavior |
+|---|---|---|
+| Mass | gram (g), kilogram (kg), milligram (mg), ounce (oz), pound (lb) | Convert and merge with each other |
+| Volume | milliliter (ml), centiliter (cl), liter (l), cup (c), tablespoon (tbsp), teaspoon (tsp), fluid ounce (fl oz), pint (pt), quart (qt), gallon (gal) | Convert and merge with each other |
+| Count | pinch, dash, splash, can, clove, bunch, sprig, head, pack, serving | Merge only with the same unit |
 
-**Instruction sections.** Use `RecipeStep.title`. This recipe has none. `durationSeconds` cannot be 0 and is omitted unless the step states a duration in seconds.
+- A printed `oz` is `ounce` (mass) unless the book prints `fl oz`.
+- When a book prints two measures (`5g (1 tsp)`), the unit is the **mass** measure. The other goes in `note` (`also shown as 1 tsp`).
+- A countable item with no unit (`2 eggs`) has `unit: null`, `quantity: 2`.
+- Any other unit name (`scoop`, `packet`) creates a new unit with no conversion. Use `pack` for packet or package. Use a new unit only when nothing in the table fits.
+- **Never list the same food twice in one recipe with different units.** Mealie adds those numbers without converting. If a food appears in two sections, give both lines the same unit.
 
-**Clock times.** `prepTime`, `cookTime`, `performTime`, and `totalTime` are strings. There is no `cookTimeSeconds`. Freeze time is not a clock duration, so it is a note (`Timing`) and is also inside the first step. It is not copied into `totalTime`.
+### Quantities
 
-**Yield.** The page does not state a serving or pint count. The contract leaves those null, and Mealie stores 0. Do not guess from the appliance size.
+- `quantity` is one number. Write fractions as decimals: `0.25`, `1.5`, `0.333`.
+- **Ranges** (`40-45g`): `quantity: null`. Keep the unit, and put the range in `note` (`40-45 g`) and `originalText`. Never pick a midpoint.
+- **Vague amounts** with a unit word (`a pinch of salt`): `quantity: 1`, unit `pinch`.
+- **To taste / as needed** with no amount: `quantity: null`, `unit: null`, and the wording in `note`.
+- `originalText` is the ingredient line exactly as printed, on every line.
+- `optional: true` for printed optional ingredients. The importer writes `optional` into the note.
 
-**Nutrition.** Numbers are strings (`"135"`, `"10"`, `"0"`, `"22"`) because that is Mealie's type. The UI already labels calories, carbs, fat, and protein, so the strings do not repeat the unit. Fiber, sodium, and the other nutrients are null because the page does not give them. Basis is not a nutrition field. `extras.nutritionBasis` is `unknown`, the printed panel is in `extras.nutritionRawText` and in the `Import review` note, and `showNutrition` is true so the numbers are visible.
+### Sections, instructions, and times
 
-**Brands and qualifiers.** The food name is the ingredient (`fat-free milk`), not the brand. `Fairlife` is the note. Unspecified sweetener type stays in the note. No brand is invented.
+- Ingredient sections: repeat the printed heading as `title` on every line in that section. Use `null` when there is no heading. Book chapter names are `extras.sourceSection` and a tag, not ingredient titles.
+- One `recipeInstructions` entry per printed step, in order, with the text as printed. Put an instruction section heading in that step's `title`.
+- `durationSeconds` only when the step states an active duration. It must be an integer of at least 1. Otherwise use `null`.
+- `prepTime`, `cookTime`, `performTime`, `totalTime`: only clock times the page prints (`10 minutes`, `PT1H`). Freeze, chill, and rest times go in a `Timing` note and stay in the step text. They are not added to `totalTime`.
 
-**Catalog substitutions.** `vanilla extract` already exists, so the alternative is a real food link. A substitute that is not already in the catalog does not create a food.
+### Yield and servings
 
-**Source, pages, and review flags.** Per-line page numbers, confidence, and review codes are not Mealie fields. Book, file, page, and section are string extras. Review warnings are the `Import review` note.
+- `recipeServings`: the printed serving count. Mealie's servings-based scaling needs it. `null` when the page does not say. Do not infer one from the pan or pint size.
+- `recipeYieldQuantity` and `recipeYield`: a printed yield such as `1` / `pint`. Otherwise `null`.
 
-**Identity on re-import.** Matching uses `extras.importRecordId` plus the recipe name search. Renaming the recipe in Mealie before a re-import can create a second copy.
+### Nutrition
 
-**Out of scope.** Photos, comments, assets, household ratings, and bulk import of a whole PDF.
+- Values are numeric **strings** without units: `"135"`, `"22"`, `"0"`. The keys are listed in the schema. Use `null` for anything the page does not print.
+- `extras.nutritionBasis`: `per serving`, `per pint`, `per recipe`, `per 100 g`, or `unknown`. `extras.nutritionRawText`: the panel as printed.
+- `settings.showNutrition: true` when nutrition is present, or Mealie hides it.
 
-## Shopping-list consolidation
+### Notes, organizers, and settings
 
-Verified on 2026-11-07 against Mealie v3.30.0 with `imports/tests/consolidation_check.py`. That script uses the Vanilla recipe, `imports/tests/test_simple_vanilla_milk_drink.json`, meal-plan date 2026-12-31, and lists named `TEST — …`. Re-run it after bulk imports: `python3 imports/tests/consolidation_check.py`.
+- `notes`: `Timing` for non-clock timing. Use `Import review` for anything uncertain: unstated yield, unstated nutrition basis, unreadable text, an assumed unit.
+- `tags`, `tools`, `recipeCategory`: names only. Use `Ninja Creami` for Creami recipes, and the book section as a tag.
+- `settings.public: false`.
 
-How Mealie merges (`ShoppingListService.can_merge`): two lines become one when they have **the same food ID** and either **the same unit ID** or two units with convertible standard units. When a food is set, notes do not block a merge. Different notes are joined with ` | `. Merged lines keep a reference to every contributing recipe.
+### Never
 
-Rules for extraction, in order of impact:
+Do not output ids, slugs, `referenceId`, `display`, Mealie timestamps, or credentials. Do not add fields the schema does not define, invent amounts, brands, servings, or nutrition, or merge two recipes into one file.
 
-1. **One food name per ingredient across all books.** Merging works on food ID only. The importer reuses a food when the normalized name matches exactly. `skim milk` and `fat-free milk` become two foods and never merge. Use the plain catalog name (`fat-free milk`, `vanilla bean paste`, `salt`) and put brands and qualifiers in `note`. After each batch, review any foods the importer created.
-2. **Units must share a dimension to merge.** Mass units (gram, kilogram, ounce, pound, milligram) convert to each other. Volume units (milliliter, liter, cup, tablespoon, teaspoon, fluid ounce, pint, quart, gallon) convert to each other. Count units (pinch, dash, can, clove, bunch, sprig, head, pack, serving, splash) merge only with the identical unit. Mass and volume never merge: 400 g milk plus 1 cup milk stays as two lines. When a book prints both, use the gram measure as the unit and keep the other in `note`, as the contract already says.
-3. **Never list the same food twice in one recipe with different units.** Across recipes, Mealie converts correctly (400 g + 8 oz → 22.11 oz; 400 g + 0.5 kg → 900 g). Within one recipe, it added raw numbers: 400 g + 8 oz + 0.5 kg → 408.5 g. If a recipe uses a food in two sections, give both lines the same unit.
-4. **Set `recipeServings` whenever the source prints it.** Meal-plan entries scale by `recipeScale`, a multiplier, so scaling works either way. Mealie's servings-based scaling in the UI needs `recipeServings > 0`. Vanilla has 0 because its page states no yield.
-5. **Ranges become 0 on the shopping list.** A `quantity: null` line (`40-45 g sweetener`) is added with quantity 0 and the range in the note. The Walmart companion hides the 0 and shows the note. The shopper decides the amount.
+## What the importer does
 
-Measured results:
+These steps are fixed. They depend only on the file and the current Mealie catalog.
 
-| Food | Vanilla | TEST drink | List, both at 1× | List, drink at 2× |
+1. Validates the document: unknown fields, types, a quantity that is a range, nutrition values that are not strings, and missing required fields are all rejected.
+2. **Units**: matched by normalized name, plural, abbreviation, or alias. A miss creates the unit.
+3. **Foods**: loads the whole catalog once and matches by normalized name first, then plural name or alias. A miss creates the food. Substitution foods are linked only if they exist and never created.
+4. Finds an existing recipe by name search plus `extras.importRecordId`. Otherwise it creates one (`POST /api/recipes`).
+5. Writes the full recipe with `PUT /api/recipes/{slug}`:
+   - Null servings and yield are sent as `0`, Mealie's stored value for unknown.
+   - `display` is left empty so Mealie renders it.
+   - `optional` becomes a note prefix.
+   - Settings keys in the file override the current settings; other settings are kept.
+6. Reads the recipe back and prints every ingredient with its resolved food and unit ids. The Vanilla example also gets field-by-field assertions.
+
+Mealie API surface used (from this server's `/openapi.json`):
+
+- `POST /api/recipes` (name only)
+- `PUT` and `GET /api/recipes/{slug}`
+- `GET` and `POST /api/foods`
+- `GET` and `POST /api/units`
+
+## Shopping-list consolidation (tested)
+
+Mealie merges two shopping-list lines when they are unchecked, have the **same food id**, and have either the same unit id or units that convert. Notes do not block a merge. Different notes are joined with ` | `, and the merged line lists every recipe it came from.
+
+Test: Vanilla plus `TEST — Simple Vanilla Milk Drink`, both on one meal plan, added to a dedicated list through the same API call the meal planner uses:
+
+| Food | Vanilla | TEST drink | List, both 1× | List, drink 2× |
 |---|---|---|---|---|
-| fat-free milk | 400 g | 240 g | **640 g** (merged) | **880 g** (merged) |
-| vanilla bean paste | 5 g | 2 g | **7 g** (merged) | **9 g** (merged) |
-| salt | 1 pinch | 1 pinch | **2 pinches** (merged) | **3 pinches** (merged) |
+| fat-free milk | 400 g | 240 g | **640 g** merged | **880 g** merged |
+| vanilla bean paste | 5 g | 2 g | **7 g** merged | **9 g** merged |
+| salt | 1 pinch | 1 pinch | **2 pinches** merged | **3 pinches** merged |
 | cinnamon | — | ½ tsp | ½ tsp | 1 tsp |
 | xanthan gum | 1 g | — | 1 g | 1 g |
-| sweetener | range in note | — | 0 g + note | 0 g + note |
+| sweetener | 40-45 g (note) | — | no amount, note kept | no amount, note kept |
 
-Nine recipe lines became six list lines.
+Nine recipe lines became six list lines. Meal-plan scaling multiplies correctly. Unit conversion across recipes was also checked:
 
-**Exact quantities.** Mealie's own add-to-list (web UI, meal planner, and the API) always sends the recipe's real quantities and units. The `1`-only quantities seen earlier on the Groceries list came from the third-party Mealie Recipes app. That app's exact-quantities option (`addExactQuantities` in its source) defaults to off, and while it is off the app adds each ingredient as quantity 1.
+- 400 g + 8 oz → 22.11 oz
+- 400 g + 0.5 kg → 900 g
+- 400 g + 1 cup → two separate lines
+
+The Walmart Shopping Companion shows the merged lines with the summed amounts and the contributing recipe names.
+
+Limitations found:
+
+- **Different food names never merge.** This is why the food naming rules above matter most.
+- **Mass and volume never merge.** Hence the rule to prefer the mass unit.
+- **Same food twice in one recipe with different units is summed without conversion:** 400 g + 8 oz + 0.5 kg gave 408.5 g.
+- **Ranges reach the list with no amount** (Mealie stores 0). The range is in the note, and the shopper decides.
+- **Count units do not convert** (pinch vs dash stay separate).
+- **Servings-based scaling in the Mealie UI needs `recipeServings` above 0.** Vanilla has 0 because its page states no yield. Meal-plan scaling works regardless.
+- **Exact quantities.** Mealie's own web UI, meal planner, and API always add exact quantities. The third-party Mealie Recipes Android app adds every ingredient as quantity 1 unless its exact-quantities option is turned on.
+
+## Other limitations
+
+- Nutrition basis has no Mealie field. It lives in `extras.nutritionBasis` and the `Import review` note.
+- Per-line page numbers, confidence scores, and review codes have no Mealie field. Put them in the `Import review` note.
+- Renaming a recipe in Mealie before re-importing it can create a second copy, because lookup starts with a name search.
+- The shared gram unit displays as `grams`, not `g`. `originalText` keeps the printed form.
+- Out of scope: photos, assets, comments, ratings, and parsing a whole PDF in one step.
