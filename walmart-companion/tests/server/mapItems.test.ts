@@ -135,7 +135,7 @@ describe('mapShoppingItems', () => {
     };
     expect(mapOne({ id: 'cups', quantity: 2, unit: blankAbbr }).quantityText).toBe('2 cups');
 
-    expect(mapOne({ id: 'zero-unit', quantity: 0, unit: named }).quantityText).toBe('0 cans');
+    expect(mapOne({ id: 'zero-unit', quantity: 0, unit: named }).quantityText).toBe('');
     expect(mapOne({ id: 'unit-only', unit: { name: 'bunch', useAbbreviation: false } }).quantityText).toBe('bunch');
     expect(
       mapOne({

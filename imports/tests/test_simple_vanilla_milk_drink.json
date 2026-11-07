@@ -1,0 +1,81 @@
+{
+  "name": "TEST — Simple Vanilla Milk Drink",
+  "description": "Test fixture for shopping-list consolidation. Overlaps the Vanilla recipe on fat-free milk, vanilla bean paste, and salt; cinnamon is unique. Safe to delete.",
+  "recipeServings": 1,
+  "recipeYieldQuantity": 1,
+  "recipeYield": "drink",
+  "prepTime": "5 minutes",
+  "cookTime": null,
+  "performTime": null,
+  "totalTime": "5 minutes",
+  "orgURL": null,
+  "recipeCategory": [],
+  "tags": [{ "name": "TEST" }],
+  "tools": [],
+  "recipeIngredient": [
+    {
+      "title": null,
+      "quantity": 240,
+      "unit": { "name": "gram", "abbreviation": "g" },
+      "food": { "name": "fat-free milk" },
+      "note": null,
+      "originalText": "240 g fat-free milk",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": null,
+      "quantity": 2,
+      "unit": { "name": "gram", "abbreviation": "g" },
+      "food": { "name": "vanilla bean paste" },
+      "note": null,
+      "originalText": "2 g vanilla bean paste",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": null,
+      "quantity": 1,
+      "unit": { "name": "pinch" },
+      "food": { "name": "salt" },
+      "note": null,
+      "originalText": "1 pinch salt",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": null,
+      "quantity": 0.5,
+      "unit": { "name": "teaspoon", "abbreviation": "tsp" },
+      "food": { "name": "cinnamon" },
+      "note": null,
+      "originalText": "1/2 tsp cinnamon",
+      "optional": false,
+      "substitutions": []
+    }
+  ],
+  "recipeInstructions": [
+    {
+      "title": null,
+      "summary": null,
+      "text": "Whisk the vanilla bean paste, salt, and cinnamon into the milk.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Serve cold.",
+      "durationSeconds": null
+    }
+  ],
+  "nutrition": null,
+  "notes": [],
+  "extras": {
+    "importRecordId": "test-consolidation-001",
+    "sourceBookTitle": "Consolidation test fixture (not a cookbook)"
+  },
+  "settings": {
+    "public": false,
+    "showNutrition": false
+  }
+}

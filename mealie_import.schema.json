@@ -19,7 +19,7 @@
     "recipeServings": {
       "type": ["number", "null"],
       "minimum": 0,
-      "description": "Mealie recipeServings. Null when the source does not state a serving count. Mealie stores an unknown count as 0."
+      "description": "Mealie recipeServings. Set it whenever the source prints a serving count; Mealie's servings-based shopping-list scaling needs a value above 0. Null when the source does not state one (Mealie stores 0). Do not guess."
     },
     "recipeYieldQuantity": {
       "type": ["number", "null"],
@@ -67,7 +67,7 @@
     },
     "recipeIngredient": {
       "type": "array",
-      "description": "Ingredient lines in source order. A section is Mealie's ingredient title, repeated on each line in that section. Use null when the source has no section label.",
+      "description": "Ingredient lines in source order. A section is Mealie's ingredient title, repeated on each line in that section. Use null when the source has no section label. Do not list the same food twice in one recipe with different units; if a food appears in two sections, use the same unit on both lines.",
       "items": { "$ref": "#/$defs/ingredient" }
     },
     "recipeInstructions": {
@@ -125,7 +125,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["name"],
-      "description": "Mealie CreateIngredientFood reduced to a name. Do not include an id.",
+      "description": "Mealie CreateIngredientFood reduced to a name. Do not include an id. Use the plain, consistent catalog name for the ingredient (e.g. 'fat-free milk', not 'skim milk' in one book and 'nonfat milk' in another): shopping-list items merge only when the food is identical.",
       "properties": {
         "name": { "type": "string", "minLength": 1 }
       }
@@ -134,7 +134,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["name"],
-      "description": "Mealie CreateIngredientUnit reduced to a name and optional abbreviation. Do not include an id. Prefer the catalog word (gram, teaspoon, pinch) and put g or tsp in abbreviation.",
+      "description": "Mealie CreateIngredientUnit reduced to a name and optional abbreviation. Do not include an id. Prefer the catalog word (gram, teaspoon, pinch) and put g or tsp in abbreviation. Lines merge on the shopping list only within one dimension: mass units convert to each other, volume units convert to each other, count units (pinch, can, clove) merge only with the same unit. When a book prints both mass and volume, use the mass unit and keep the volume in note.",
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "abbreviation": { "type": ["string", "null"] }

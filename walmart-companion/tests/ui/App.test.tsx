@@ -113,16 +113,10 @@ describe('App', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => ({ focus() {} }) as Window);
     const link = screen.getByRole('link', { name: 'Search Walmart' });
     expect(link).toHaveAttribute('href', 'https://www.walmart.com/search?q=jalape%C3%B1o+peppers');
-    expect(link).toHaveAttribute('target', WALMART_TAB_NAME);
-    expect(link).not.toHaveAttribute('rel');
+    expect(link).not.toHaveAttribute('target');
     link.addEventListener('click', (event) => event.preventDefault());
     await user.click(link);
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open.mock.calls[0]).toEqual([
-      'https://www.walmart.com/search?q=jalape%C3%B1o+peppers',
-      WALMART_TAB_NAME,
-    ]);
-    expect(open.mock.calls[0]).toHaveLength(2);
+    expect(open).not.toHaveBeenCalled();
 
     expect(screen.getByRole('link', { name: 'Search again' })).toBeInTheDocument();
     expect(screen.getByText('Pending')).toBeInTheDocument();
@@ -135,8 +129,7 @@ describe('App', () => {
     expect(countValue('Pending')).toBe('3');
     const cart = screen.getByRole('link', { name: 'Open Walmart cart' });
     expect(cart).toHaveAttribute('href', 'https://www.walmart.com/cart');
-    expect(cart).toHaveAttribute('target', WALMART_TAB_NAME);
-    expect(cart).not.toHaveAttribute('rel');
+    expect(cart).not.toHaveAttribute('target');
     expect(screen.getByText(/cannot see your Walmart cart/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'New session' }));
@@ -401,9 +394,27 @@ describe('App API flows', () => {
     assertStorageHasNoSecrets('wrong-pass');
   });
 
-  it('reuses one Walmart tab by default and keeps the choice after remounting', async () => {
+  it('defaults to this-tab navigation when no preference is saved', async () => {
+    const user = userEvent.setup({ delay: null });
+    const open = vi.spyOn(window, 'open');
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
+    const search = screen.getByRole('link', { name: 'Search Walmart' });
+    expect(screen.getByLabelText('Walmart opens in')).toHaveValue('same-tab');
+    expect(search).toHaveAttribute('href', walmartSearchUrl('boneless skinless chicken breast'));
+    expect(search).not.toHaveAttribute('target', '_blank');
+    expect(search).not.toHaveAttribute('target', WALMART_TAB_NAME);
+    search.addEventListener('click', (event) => event.preventDefault());
+    await user.click(search);
+    expect(open).not.toHaveBeenCalled();
+    expect(loadSession('demo')?.statuses['demo-chicken']?.lastSearchedAt).toBeDefined();
+    expect(loadSession('demo')?.statuses['demo-chicken']?.status).toBe('pending');
+  });
+
+  it('keeps a saved reuse-tab preference and the choice after remounting', async () => {
     const user = userEvent.setup({ delay: null });
     const open = vi.spyOn(window, 'open').mockImplementation(() => ({ focus() {} }) as Window);
+    localStorage.setItem('walmart-companion:v1:prefs', JSON.stringify({ navMode: 'reuse-tab' }));
     const { unmount } = render(<App />);
 
     await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
@@ -480,7 +491,7 @@ describe('App API flows', () => {
     await user.click(screen.getByRole('button', { name: 'View summary' }));
 
     expect(screen.queryByRole('link', { name: 'Open Walmart app' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Walmart cart' })).toHaveAttribute('target', WALMART_TAB_NAME);
+    expect(screen.getByRole('link', { name: 'Open Walmart cart' })).not.toHaveAttribute('target');
     const before = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
     expect(before.indexOf('Finish shopping')).toBeGreaterThan(before.indexOf('Demo: 5 ingredients'));
 

@@ -15,22 +15,22 @@ describe('nav prefs', () => {
   });
 
   it('defaults when missing, accepts a valid mode, and ignores corrupt data', () => {
-    expect(DEFAULT_NAV_MODE).toBe('reuse-tab');
-    expect(loadNavMode()).toBe('reuse-tab');
-
-    saveNavMode('same-tab');
+    expect(DEFAULT_NAV_MODE).toBe('same-tab');
     expect(loadNavMode()).toBe('same-tab');
-    expect(JSON.parse(localStorage.getItem(NAV_PREFS_KEY) ?? '{}')).toEqual({ navMode: 'same-tab' });
+
+    saveNavMode('new-tab');
+    expect(loadNavMode()).toBe('new-tab');
+    expect(JSON.parse(localStorage.getItem(NAV_PREFS_KEY) ?? '{}')).toEqual({ navMode: 'new-tab' });
 
     localStorage.setItem('keep-me', 'safe');
     localStorage.setItem(NAV_PREFS_KEY, '{');
-    expect(loadNavMode()).toBe('reuse-tab');
+    expect(loadNavMode()).toBe('same-tab');
     expect(localStorage.getItem(NAV_PREFS_KEY)).toBe('{');
     expect(localStorage.getItem('keep-me')).toBe('safe');
 
     localStorage.setItem(NAV_PREFS_KEY, JSON.stringify({ navMode: 'sideways' }));
-    expect(loadNavMode()).toBe('reuse-tab');
-    expect(loadNavMode()).toBe('reuse-tab');
+    expect(loadNavMode()).toBe('same-tab');
+    expect(loadNavMode()).toBe('same-tab');
   });
 });
 

@@ -78,3 +78,32 @@ These cannot be represented as structured Mealie fields. The example shows the c
 **Identity on re-import.** Matching uses `extras.importRecordId` plus the recipe name search. Renaming the recipe in Mealie before a re-import can create a second copy.
 
 **Out of scope.** Photos, comments, assets, household ratings, and bulk import of a whole PDF.
+
+## Shopping-list consolidation
+
+Verified on 2026-11-07 against Mealie v3.30.0 with `imports/tests/consolidation_check.py`. That script uses the Vanilla recipe, `imports/tests/test_simple_vanilla_milk_drink.json`, meal-plan date 2026-12-31, and lists named `TEST — …`. Re-run it after bulk imports: `python3 imports/tests/consolidation_check.py`.
+
+How Mealie merges (`ShoppingListService.can_merge`): two lines become one when they have **the same food ID** and either **the same unit ID** or two units with convertible standard units. When a food is set, notes do not block a merge. Different notes are joined with ` | `. Merged lines keep a reference to every contributing recipe.
+
+Rules for extraction, in order of impact:
+
+1. **One food name per ingredient across all books.** Merging works on food ID only. The importer reuses a food when the normalized name matches exactly. `skim milk` and `fat-free milk` become two foods and never merge. Use the plain catalog name (`fat-free milk`, `vanilla bean paste`, `salt`) and put brands and qualifiers in `note`. After each batch, review any foods the importer created.
+2. **Units must share a dimension to merge.** Mass units (gram, kilogram, ounce, pound, milligram) convert to each other. Volume units (milliliter, liter, cup, tablespoon, teaspoon, fluid ounce, pint, quart, gallon) convert to each other. Count units (pinch, dash, can, clove, bunch, sprig, head, pack, serving, splash) merge only with the identical unit. Mass and volume never merge: 400 g milk plus 1 cup milk stays as two lines. When a book prints both, use the gram measure as the unit and keep the other in `note`, as the contract already says.
+3. **Never list the same food twice in one recipe with different units.** Across recipes, Mealie converts correctly (400 g + 8 oz → 22.11 oz; 400 g + 0.5 kg → 900 g). Within one recipe, it added raw numbers: 400 g + 8 oz + 0.5 kg → 408.5 g. If a recipe uses a food in two sections, give both lines the same unit.
+4. **Set `recipeServings` whenever the source prints it.** Meal-plan entries scale by `recipeScale`, a multiplier, so scaling works either way. Mealie's servings-based scaling in the UI needs `recipeServings > 0`. Vanilla has 0 because its page states no yield.
+5. **Ranges become 0 on the shopping list.** A `quantity: null` line (`40-45 g sweetener`) is added with quantity 0 and the range in the note. The Walmart companion hides the 0 and shows the note. The shopper decides the amount.
+
+Measured results:
+
+| Food | Vanilla | TEST drink | List, both at 1× | List, drink at 2× |
+|---|---|---|---|---|
+| fat-free milk | 400 g | 240 g | **640 g** (merged) | **880 g** (merged) |
+| vanilla bean paste | 5 g | 2 g | **7 g** (merged) | **9 g** (merged) |
+| salt | 1 pinch | 1 pinch | **2 pinches** (merged) | **3 pinches** (merged) |
+| cinnamon | — | ½ tsp | ½ tsp | 1 tsp |
+| xanthan gum | 1 g | — | 1 g | 1 g |
+| sweetener | range in note | — | 0 g + note | 0 g + note |
+
+Nine recipe lines became six list lines.
+
+**Exact quantities.** Mealie's own add-to-list (web UI, meal planner, and the API) always sends the recipe's real quantities and units. The `1`-only quantities seen earlier on the Groceries list came from the third-party Mealie Recipes app. That app's exact-quantities option (`addExactQuantities` in its source) defaults to off, and while it is off the app adds each ingredient as quantity 1.

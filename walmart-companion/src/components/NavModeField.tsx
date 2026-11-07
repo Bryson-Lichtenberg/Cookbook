@@ -23,8 +23,8 @@ export function NavModeField({ mode, onChange }: NavModeFieldProps) {
           if (next === 'reuse-tab' || next === 'same-tab' || next === 'new-tab') onChange(next);
         }}
       >
-        <option value="reuse-tab">One Walmart tab (reused)</option>
         <option value="same-tab">This tab (press Back to return)</option>
+        <option value="reuse-tab">One Walmart tab (reused)</option>
         <option value="new-tab">New tab each time</option>
       </select>
       <p className="nav-hint">{HINTS[mode]}</p>

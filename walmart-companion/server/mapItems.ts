@@ -81,7 +81,8 @@ function quantityText(quantity: unknown, unit: unknown): string {
   const qty = typeof quantity === 'number' && Number.isFinite(quantity) ? quantity : null;
   const unitLabel = unitLabelFor(unit, qty);
   if (qty === null) return unitLabel;
-  if (qty <= 0 && unitLabel === '') return '';
+  // Mealie stores a recipe ingredient's null quantity (e.g. a printed range kept in the note) as 0.
+  if (qty <= 0) return '';
   const formatted = formatQuantity(qty);
   if (!formatted) return unitLabel;
   return unitLabel ? `${formatted} ${unitLabel}` : formatted;

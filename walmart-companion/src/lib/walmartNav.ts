@@ -1,6 +1,7 @@
 export type NavMode = 'reuse-tab' | 'same-tab' | 'new-tab';
 
-export const DEFAULT_NAV_MODE: NavMode = 'reuse-tab';
+// Samsung Internet does not reuse named tabs; same-tab navigation is what works there.
+export const DEFAULT_NAV_MODE: NavMode = 'same-tab';
 export const WALMART_TAB_NAME = 'walmart-companion-walmart';
 export const NAV_PREFS_KEY = 'walmart-companion:v1:prefs';
 

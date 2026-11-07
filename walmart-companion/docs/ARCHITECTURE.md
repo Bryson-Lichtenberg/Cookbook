@@ -60,7 +60,7 @@ Mealie error mapping: network failure, timeout (8 s), or Mealie 5xx gives `503 m
 ## Item mapping rules (server)
 
 - `name`: trimmed `food.name` (`nameSource: 'food'`), else trimmed `note` (`'note'`), else `display` with a leading number and a directly following unit word for that item's unit stripped (`'display'`), else `"Unnamed item"` (`'fallback'`). Collapse internal whitespace. Never invent names.
-- `quantityText`: quantity formatted without trailing zeros (`1.5`, `2`, `0.25`), then the unit. Unit text is the abbreviation when `useAbbreviation` is true and one exists, otherwise the name. Use the plural form when the quantity is not 1 and a plural exists. A quantity of 0 or less with no unit gives `""`. A unit with no quantity gives just the unit.
+- `quantityText`: quantity formatted without trailing zeros (`1.5`, `2`, `0.25`), then the unit. Unit text is the abbreviation when `useAbbreviation` is true and one exists, otherwise the name. Use the plural form when the quantity is not 1 and a plural exists. A quantity of 0 or less gives `""`, even with a unit: Mealie stores a recipe ingredient's null quantity (a printed range kept in the note) as 0. A unit with no quantity at all gives just the unit.
 - `note`: trimmed `note`, omitted when empty or when it was used as `name`.
 - `label`: `label.name` when present. `checkedInMealie`: `checked`.
 - `searchTerm`: `name`. Search terms are never built from the full `display` line.
