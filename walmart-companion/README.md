@@ -1,6 +1,6 @@
 # Walmart Shopping Companion
 
-A phone web page that walks one Mealie shopping list item by item. For each item you open a Walmart search, add a product in Walmart yourself, come back, and tap **Got it** or **Skip**. Checkout happens entirely in Walmart.
+A phone web page that walks one Mealie shopping list item by item. For each item you pick **Walmart** or **Sam's Club**, open that store's search, add a product there yourself, come back, and tap **Got it** or **Skip**. Checkout happens entirely on the store's own site.
 
 **Phone URL (home Wi-Fi):** http://192.168.1.196:9926
 **On the Mac:** http://localhost:9926
@@ -37,11 +37,19 @@ To change it, edit that line and run `docker compose up -d walmart-companion`. S
 
 1. In Mealie (or the Mealie Recipes app), add recipe ingredients to a shopping list, e.g. **Groceries**.
 2. On the phone, open the companion, sign in, and tap the list.
-3. For each item: check or edit the **Search phrase**, tap **Search Walmart**, pick a product in Walmart, add it to the cart, then switch back and tap **Got it**. Tap **Skip** to come back to it later.
+3. For each item: pick the **Store** (Walmart or Sam's Club), check or edit the **Search phrase**, tap **Search Walmart** or **Search Sam's Club**, pick a product, add it to that store's cart, then come back and tap **Got it**. Tap **Skip** to come back to it later.
 4. **View all items** jumps to any item. **Prev** (bottom left) goes to the previous item.
 
 The bar at the top of the shopping and summary screens has **Refresh from Mealie** (pull the latest list now) and **Change list** (back to the list of Mealie lists). It also shows when the list was last synced. Each time the companion opens or you switch back to it, it checks Mealie quietly. If the list changed, a **Review changes** button appears; nothing changes until you tap it.
-5. When nothing is pending, the summary leads with **Finish shopping**: **Open Walmart cart**, and on Android **Open Walmart app** to add extras and schedule pickup or delivery. It also shows Got it / Skipped / Pending counts and **Review skipped**.
+5. When nothing is pending, the summary leads with **Finish shopping**: a cart button for each store you assigned items to (**Open Walmart cart**, **Open Sam's Club cart**), and on Android **Open Walmart app** to add extras and schedule pickup or delivery. It also shows Got it / Skipped / Pending counts, the items grouped by store (for example **Walmart — 12 items**, **Sam's Club — 7 items**; tap a group to list its items), and **Review skipped**. The groups show where you chose to shop, not what is in either cart.
+
+## Walmart or Sam's Club
+
+Every item starts on **Walmart**. Tap **Sam's Club** under the item to search there instead. That choice is for this trip only.
+
+To make it stick, tick **Remember Sam's Club for <item>**. The preference is saved on the phone, separately from shopping progress, and applies to every list, every new session, and every refresh. It is keyed by the Mealie food, so "ground beef" from any recipe follows it. Items without a Mealie food (typed straight into the list) are remembered by their name instead.
+
+Switching an item's store later does not touch the saved preference. The item shows "Saved preference: Sam's Club. This change is for this trip only." Tick the box again to save the new store, or untick it to forget the preference. **New session** and **Start fresh** clear trip-only choices and keep remembered ones. Store choice never changes Got it / Skip / Pending.
 
 To pick up an interrupted trip, open the companion again. It returns to the item you were on, or offers **Resume** on the list screen.
 
@@ -53,16 +61,21 @@ When a refresh finds nothing new, the companion says "Up to date" and keeps goin
 
 The companion never changes Mealie. Checked items in Mealie stay as they are, and the companion's Got it does not check anything off in Mealie.
 
-## Walmart links
+## Store links
 
-**Samsung Internet is the supported browser.** Chrome cannot reach the Mac while the phone's Victory Shield VPN is on; Samsung Internet can. Walmart opens in the same browser, so your Walmart sign-in and cart carry over, and the cart also shows up in the Walmart Android app.
+**Samsung Internet is the supported browser.** Chrome cannot reach the Mac while the phone's Victory Shield VPN is on; Samsung Internet can. Store pages open in the same browser, so your Walmart and Sam's Club sign-ins and carts carry over, and the Walmart cart also shows up in the Walmart Android app. The companion never sees or stores either store's password, cookies, or cart.
 
-Search opens `https://www.walmart.com/search?q=<your phrase>` (URL-encoded). **Open Walmart cart** opens `https://www.walmart.com/cart`. The **Walmart opens in** setting (on the list screen and under each item) controls where they open. The choice is saved on the phone.
+| Store | Search | Cart |
+|---|---|---|
+| Walmart | `https://www.walmart.com/search?q=<your phrase>` | `https://www.walmart.com/cart` |
+| Sam's Club | `https://www.samsclub.com/search?q=<your phrase>` | `https://www.samsclub.com/cart` |
+
+Phrases are URL-encoded the same way for both. The **Store pages open in** setting (on the list screen and under each item) controls where they open, for both stores. The choice is saved on the phone.
 
 | Mode | Behavior |
 |---|---|
-| **One Walmart tab (reused)** (default) | The first search opens a Walmart tab named `walmart-companion-walmart`. Later searches and the cart load in that same tab. Switch back to the companion with the tabs button. If the browser refuses to reuse it, you get a new tab per search, the old behavior. |
-| **This tab (press Back to return)** | Walmart replaces the companion in the current tab. Press Back until the companion returns; it reopens on the same item. |
+| **This tab (press Back to return)** (default) | The store page replaces the companion in the current tab. Press Back until the companion returns; it reopens on the same item. |
+| **One store tab (reused)** | The first search opens a tab named `walmart-companion-walmart`. Later searches and carts, for either store, load in that same tab. Switch back to the companion with the tabs button. If the browser refuses to reuse it, you get a new tab per search. |
 | **New tab each time** | The original behavior. |
 
 Reuse needs the Walmart tab to keep its link to the companion tab, so that mode opens Walmart without `noopener`. In theory Walmart's page could redirect the companion tab. The companion holds no secrets in the page, and your referrer is still hidden.
@@ -71,7 +84,7 @@ Reuse needs the Walmart tab to keep its link to the companion tab, so that mode 
 
 On plain `http://` LAN pages the browser usually blocks the clipboard API, so **Copy search** falls back to an older copy method. If it says "Copy failed", long-press the search box and copy manually.
 
-The companion does not call Walmart APIs, scrape Walmart, embed Walmart pages, or automate the cart or checkout.
+The companion does not call Walmart or Sam's Club APIs, scrape either site, embed their pages, compare prices, or automate carts or checkout.
 
 ## Security
 
@@ -124,6 +137,6 @@ Layout:
 
 - Quantities come from Mealie. The Mealie Recipes app's **Add all ingredients** adds every item as quantity `1` unless its exact-quantities setting is on, so the companion shows `Need: 1`.
 - Search phrases start from the Mealie food name. Edits apply only to the current session and are not saved back to Mealie.
-- Progress lives in one browser on one device.
+- Progress and remembered stores live in one browser on one device.
 - Walmart search links open in Samsung Internet, not the Walmart app. That's the intended flow: the cart is shared with the app through your Walmart account (verified on the phone).
 - Tab reuse is proven in desktop Chromium. Samsung Internet's behavior is pending a phone test.

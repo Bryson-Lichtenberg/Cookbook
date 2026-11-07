@@ -11,6 +11,16 @@ function mapOne(raw: unknown, recipes: Record<string, string> = {}): ShoppingIte
 }
 
 describe('mapShoppingItems', () => {
+  it('passes the Mealie food id through only for food-named items', () => {
+    const linked = mapOne({ id: 'a', food: { id: ' food-123 ', name: 'ground beef' }, foodId: 'food-123' });
+    expect(linked.foodId).toBe('food-123');
+    const noId = mapOne({ id: 'b', food: { name: 'salt' } });
+    expect(noId).not.toHaveProperty('foodId');
+    const unnamedFood = mapOne({ id: 'c', food: { id: 'food-9', name: '  ' }, note: 'paper towels' });
+    expect(unnamedFood.nameSource).toBe('note');
+    expect(unnamedFood).not.toHaveProperty('foodId');
+  });
+
   it('uses food, then note, then display with the leading number removed, then a fallback', () => {
     const fromFood = mapOne({
       id: 'food',

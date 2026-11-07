@@ -1,5 +1,6 @@
 import type {
   NameSource,
+  Retailer,
   SessionItem,
   SessionItemStatus,
   ShoppingItem,
@@ -60,6 +61,10 @@ function isItemStatus(value: unknown): value is SessionItemStatus {
   return value === 'pending' || value === 'got-it' || value === 'skipped';
 }
 
+export function isRetailer(value: unknown): value is Retailer {
+  return value === 'walmart' || value === 'samsclub';
+}
+
 function isView(value: unknown): value is SessionView {
   return value === 'lists' || value === 'shop' || value === 'summary' || value === 'review';
 }
@@ -82,6 +87,7 @@ export function parseShoppingItem(value: unknown): ShoppingItem | null {
     quantityText: value.quantityText,
     searchTerm: value.searchTerm,
   };
+  if (typeof value.foodId === 'string') item.foodId = value.foodId;
   if (typeof value.note === 'string') item.note = value.note;
   if (typeof value.label === 'string') item.label = value.label;
   if (typeof value.checkedInMealie === 'boolean') item.checkedInMealie = value.checkedInMealie;
@@ -101,6 +107,7 @@ function parseSessionItem(value: unknown): SessionItem | null {
   if (!isRecord(value) || typeof value.itemId !== 'string' || !isItemStatus(value.status)) return null;
   const item: SessionItem = { itemId: value.itemId, status: value.status };
   if (typeof value.searchOverride === 'string') item.searchOverride = value.searchOverride;
+  if (isRetailer(value.retailer)) item.retailer = value.retailer;
   if (typeof value.lastSearchedAt === 'string') item.lastSearchedAt = value.lastSearchedAt;
   if (typeof value.updatedAt === 'string') item.updatedAt = value.updatedAt;
   return item;
@@ -409,11 +416,31 @@ export function setSearchOverride(
 export function clearSearchOverride(session: BrowserSession, itemId: string, now: string): BrowserSession {
   const current = session.statuses[itemId];
   if (!current || current.searchOverride === undefined) return session;
-  const next: SessionItem = { itemId: current.itemId, status: current.status, updatedAt: now };
-  if (current.lastSearchedAt !== undefined) next.lastSearchedAt = current.lastSearchedAt;
+  const next: SessionItem = { ...current, updatedAt: now };
+  delete next.searchOverride;
   return touch(session, now, {
     statuses: { ...session.statuses, [itemId]: next },
   });
+}
+
+/** The trip's store for an item: this session's choice, else the remembered one, else Walmart. */
+export function retailerOf(session: BrowserSession, itemId: string, remembered?: Retailer): Retailer {
+  return session.statuses[itemId]?.retailer ?? remembered ?? 'walmart';
+}
+
+/** Sets or clears (`null`) this session's store choice. Never changes status. */
+export function setRetailer(
+  session: BrowserSession,
+  itemId: string,
+  retailer: Retailer | null,
+  now: string,
+): BrowserSession {
+  const current = session.statuses[itemId] ?? { itemId, status: 'pending' as const };
+  if ((current.retailer ?? null) === retailer) return session;
+  const next: SessionItem = { ...current, itemId, updatedAt: now };
+  if (retailer === null) delete next.retailer;
+  else next.retailer = retailer;
+  return touch(session, now, { statuses: { ...session.statuses, [itemId]: next } });
 }
 
 /** Records the search tap. Does not change status. */
@@ -456,9 +483,27 @@ export function isMajorChange(session: BrowserSession, preview: MergePreview): b
   return session.items.length > 0 && preview.removed.length * 2 > session.items.length;
 }
 
-/** Records a fetch that found no changes. `updatedAt` stays the time of the last shopping progress. */
-export function markFetched(session: BrowserSession, fetchedAt: string): BrowserSession {
-  return { ...session, fetchedAt };
+/**
+ * Records a fetch that found no changes. `updatedAt` stays the time of the last shopping progress.
+ * Food IDs are copied from `freshItems` so sessions saved before IDs were sent pick them up.
+ */
+export function markFetched(
+  session: BrowserSession,
+  fetchedAt: string,
+  freshItems: readonly ShoppingItem[] = [],
+): BrowserSession {
+  const foodIds = new Map(freshItems.map((item) => [item.id, item.foodId]));
+  let patched = false;
+  const items = session.items.map((item) => {
+    const foodId = foodIds.get(item.id);
+    if (!foodIds.has(item.id) || foodId === item.foodId) return item;
+    patched = true;
+    const copy = cloneItem(item);
+    if (foodId === undefined) delete copy.foodId;
+    else copy.foodId = foodId;
+    return copy;
+  });
+  return patched ? { ...session, fetchedAt, items } : { ...session, fetchedAt };
 }
 
 /**

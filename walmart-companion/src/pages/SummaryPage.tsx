@@ -1,25 +1,48 @@
 import { useState } from 'react';
+import type { Retailer, ShoppingItem } from '../../shared/types.ts';
 import { WalmartLink } from '../components/WalmartLink.tsx';
-import { sessionCounts, type BrowserSession } from '../lib/shoppingSession.ts';
-import { WALMART_CART_URL } from '../lib/walmartLinks.ts';
+import { effectiveRetailer, type RetailerPrefs } from '../lib/retailerPrefs.ts';
+import { RETAILERS, retailerCartUrl, retailerName } from '../lib/retailers.ts';
+import { sessionCounts, statusLabel, statusOf, type BrowserSession } from '../lib/shoppingSession.ts';
 import { isAndroid, WALMART_APP_INTENT_URL, type NavMode } from '../lib/walmartNav.ts';
 
 type SummaryPageProps = {
   session: BrowserSession;
+  prefs: RetailerPrefs;
   navMode: NavMode;
   onReview: () => void;
   onFinishPending: () => void;
   onNewSession: () => void;
 };
 
-function FinishShopping({ mode }: { mode: NavMode }) {
+type StoreGroup = { retailer: Retailer; items: ShoppingItem[] };
+
+function groupByStore(session: BrowserSession, prefs: RetailerPrefs): StoreGroup[] {
+  return RETAILERS.map((retailer) => ({
+    retailer,
+    items: session.items.filter((item) => effectiveRetailer(session, prefs, item) === retailer),
+  })).filter((group) => group.items.length > 0);
+}
+
+function itemCount(count: number): string {
+  return count === 1 ? '1 item' : `${count} items`;
+}
+
+function FinishShopping({ mode, stores }: { mode: NavMode; stores: readonly Retailer[] }) {
   return (
     <section className="stack finish-shopping">
       <h2>Finish shopping</h2>
-      <WalmartLink className="btn btn-search" href={WALMART_CART_URL} mode={mode}>
-        Open Walmart cart
-      </WalmartLink>
-      {isAndroid() ? (
+      {stores.map((retailer) => (
+        <WalmartLink
+          key={retailer}
+          className={`btn btn-search btn-search-${retailer}`}
+          href={retailerCartUrl(retailer)}
+          mode={mode}
+        >
+          Open {retailerName(retailer)} cart
+        </WalmartLink>
+      ))}
+      {stores.includes('walmart') && isAndroid() ? (
         <>
           <a className="btn btn-ghost" href={WALMART_APP_INTENT_URL}>Open Walmart app</a>
           <p className="nav-hint">Opens the Walmart app to add extras and schedule pickup or delivery.</p>
@@ -29,8 +52,44 @@ function FinishShopping({ mode }: { mode: NavMode }) {
   );
 }
 
+function StoreGroups({ session, groups }: { session: BrowserSession; groups: readonly StoreGroup[] }) {
+  return (
+    <section className="stack" aria-label="Items by store">
+      {groups.map(({ retailer, items }) => {
+        const got = items.filter((item) => statusOf(session, item.id) === 'got-it').length;
+        const skipped = items.filter((item) => statusOf(session, item.id) === 'skipped').length;
+        const pending = items.length - got - skipped;
+        return (
+          <details key={retailer} className="card store-group">
+            <summary>
+              <span className="store-group-title">
+                {retailerName(retailer)} — {itemCount(items.length)}
+              </span>
+              <span className="store-group-meta">
+                {got} got it · {skipped} skipped · {pending} pending
+              </span>
+            </summary>
+            <ul className="store-items">
+              {items.map((item) => {
+                const status = statusOf(session, item.id);
+                return (
+                  <li key={item.id}>
+                    <span>{item.name}</span>
+                    <span className={`badge badge-${status}`}>{statusLabel(status)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        );
+      })}
+    </section>
+  );
+}
+
 export function SummaryPage({
   session,
+  prefs,
   navMode,
   onReview,
   onFinishPending,
@@ -39,10 +98,12 @@ export function SummaryPage({
   const [confirming, setConfirming] = useState(false);
   const counts = sessionCounts(session);
   const finished = counts.pending === 0;
+  const groups = groupByStore(session, prefs);
+  const stores: Retailer[] = groups.length > 0 ? groups.map((group) => group.retailer) : ['walmart'];
 
   return (
     <div className="stack">
-      {finished ? <FinishShopping mode={navMode} /> : null}
+      {finished ? <FinishShopping mode={navMode} stores={stores} /> : null}
       <h2>{session.listName}</h2>
       <dl className="counts">
         <div>
@@ -64,7 +125,8 @@ export function SummaryPage({
           </div>
         ) : null}
       </dl>
-      {finished ? null : <FinishShopping mode={navMode} />}
+      {finished ? null : <FinishShopping mode={navMode} stores={stores} />}
+      {groups.length > 0 ? <StoreGroups session={session} groups={groups} /> : null}
       {session.removedItems.length > 0 ? (
         <section className="card">
           <h3>Removed from Mealie</h3>
@@ -76,7 +138,8 @@ export function SummaryPage({
         </section>
       ) : null}
       <p>
-        Got it is your own confirmation that you handled the item. This app cannot see your Walmart cart.
+        Got it is your own confirmation that you handled the item. Stores show where you chose to shop, not
+        what is in a cart. This app cannot see your Walmart or Sam's Club cart.
       </p>
       <button type="button" className="btn btn-primary" onClick={onReview} disabled={counts.skipped === 0}>
         Review skipped
@@ -87,7 +150,8 @@ export function SummaryPage({
       {confirming ? (
         <div className="confirm stack">
           <p>
-            Start a new session for this list? Got it, skipped, and search edits will be cleared. Mealie will not be changed.
+            Start a new session for this list? Got it, skipped, search edits, and trip-only store choices will be
+            cleared. Remembered stores and Mealie will not be changed.
           </p>
           <button type="button" className="btn btn-good" onClick={onNewSession}>
             Confirm new session

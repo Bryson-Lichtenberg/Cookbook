@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ShoppingItemsResponse, ShoppingListSummary } from '../shared/types.ts';
+import type { Retailer, ShoppingItemsResponse, ShoppingListSummary } from '../shared/types.ts';
 import {
   ClientError,
   explainError,
@@ -28,11 +28,22 @@ import {
   markSearched,
   openSavedSession,
   previewMerge,
+  retailerOf,
+  setRetailer,
   setSearchOverride,
   showSummary,
   type BrowserSession,
   type SessionSource,
 } from './lib/shoppingSession.ts';
+import {
+  forgetRetailer,
+  loadRetailerPrefs,
+  rememberedRetailer,
+  rememberRetailer,
+  saveRetailerPrefs,
+  type RetailerPrefs,
+} from './lib/retailerPrefs.ts';
+import { DEFAULT_RETAILER } from './lib/retailers.ts';
 import { loadLastSession, loadSession, saveSession } from './lib/storage.ts';
 import { loadNavMode, saveNavMode, type NavMode } from './lib/walmartNav.ts';
 import { formatClockTime } from './lib/time.ts';
@@ -94,9 +105,12 @@ export function App() {
   const [navMode, setNavMode] = useState<NavMode>(() => loadNavMode());
   const [update, setUpdate] = useState<ShoppingItemsResponse | null>(null);
   const [listGone, setListGone] = useState(false);
+  const [prefs, setPrefs] = useState<RetailerPrefs>(() => loadRetailerPrefs());
 
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const lastCheckRef = useRef(0);
@@ -131,7 +145,7 @@ export function App() {
       if (!latest || latest.listId !== fresh.listId) return;
       setListGone(false);
       if (isUnchanged(previewMerge(latest, fresh.items))) {
-        commit(markFetched(latest, fresh.fetchedAt));
+        commit(markFetched(latest, fresh.fetchedAt, fresh.items));
         setUpdate(null);
       } else {
         setUpdate(fresh);
@@ -165,6 +179,9 @@ export function App() {
     window.addEventListener('pagehide', persist);
     const onPageShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
+      const restoredPrefs = loadRetailerPrefs();
+      prefsRef.current = restoredPrefs;
+      setPrefs(restoredPrefs);
       const restored = loadLastSession();
       sessionRef.current = restored;
       setSession(restored);
@@ -257,7 +274,7 @@ export function App() {
     const saved = loadSession(DEMO_LIST_ID);
     if (saved) {
       if (isUnchanged(previewMerge(saved, fresh.items))) {
-        resumeSaved(markFetched(saved, fresh.fetchedAt));
+        resumeSaved(markFetched(saved, fresh.fetchedAt, fresh.items));
         return;
       }
       move({ kind: 'merge', fresh, saved, source: 'demo', back: 'lists' });
@@ -313,7 +330,7 @@ export function App() {
       lastCheckRef.current = Date.now();
       if (saved) {
         if (isUnchanged(previewMerge(saved, fresh.items))) {
-          resumeSaved(markFetched(saved, fresh.fetchedAt));
+          resumeSaved(markFetched(saved, fresh.fetchedAt, fresh.items));
           return;
         }
         move({ kind: 'merge', fresh, saved, source: 'mealie', back: 'lists' });
@@ -358,7 +375,7 @@ export function App() {
       const latest = sessionRef.current ?? current;
       clearSyncNotices();
       if (isUnchanged(previewMerge(latest, fresh.items))) {
-        commit(markFetched(latest, fresh.fetchedAt));
+        commit(markFetched(latest, fresh.fetchedAt, fresh.items));
         setBanner(`Up to date — ${fresh.items.length} items match Mealie.`);
         return;
       }
@@ -464,6 +481,36 @@ export function App() {
     commit(next);
   }
 
+  function savePrefs(next: RetailerPrefs) {
+    prefsRef.current = next;
+    saveRetailerPrefs(next);
+    setPrefs(next);
+  }
+
+  /** Trip-only choice. A choice that matches the remembered store is stored as "follow the preference". */
+  function onRetailer(itemId: string, retailer: Retailer) {
+    const current = sessionRef.current;
+    const item = current?.items.find((entry) => entry.id === itemId);
+    if (!current || !item) return;
+    const fallback = rememberedRetailer(prefsRef.current, item) ?? DEFAULT_RETAILER;
+    const next = setRetailer(current, itemId, retailer === fallback ? null : retailer, now());
+    if (next !== current) commit(next);
+  }
+
+  function onRemember(itemId: string, remember: boolean) {
+    const current = sessionRef.current;
+    const item = current?.items.find((entry) => entry.id === itemId);
+    if (!current || !item) return;
+    const chosen = retailerOf(current, itemId, rememberedRetailer(prefsRef.current, item));
+    const nextPrefs = remember
+      ? rememberRetailer(prefsRef.current, item, chosen, now())
+      : forgetRetailer(prefsRef.current, item);
+    savePrefs(nextPrefs);
+    const fallback = rememberedRetailer(nextPrefs, item) ?? DEFAULT_RETAILER;
+    const next = setRetailer(current, itemId, chosen === fallback ? null : chosen, now());
+    if (next !== current) commit(next);
+  }
+
   function onSearch(itemId: string) {
     const current = sessionRef.current;
     if (!current) return;
@@ -538,10 +585,13 @@ export function App() {
     body = phase.kind === 'shop' ? (
       <ShopPage
         session={session}
+        prefs={prefs}
         busy={busy !== null}
         overview={overview}
         onPhrase={onPhrase}
         onResetPhrase={onResetPhrase}
+        onRetailer={onRetailer}
+        onRemember={onRemember}
         onSearch={onSearch}
         onGotIt={() => onMark('got-it')}
         onSkip={() => onMark('skipped')}
@@ -556,6 +606,7 @@ export function App() {
     ) : (
       <SummaryPage
         session={session}
+        prefs={prefs}
         navMode={navMode}
         onReview={onReview}
         onFinishPending={onFinishPending}

@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import type { ShoppingItem } from '../../shared/types.ts';
 import { App } from '../../src/App.tsx';
 import { applyStatus, createSession, type BrowserSession } from '../../src/lib/shoppingSession.ts';
+import { loadRetailerPrefs, RETAILER_PREFS_KEY } from '../../src/lib/retailerPrefs.ts';
+import { SAMS_CLUB_CART_URL, samsClubSearchUrl } from '../../src/lib/retailers.ts';
 import { loadSession, saveSession, sessionStorageKey } from '../../src/lib/storage.ts';
 import { walmartSearchUrl } from '../../src/lib/walmartLinks.ts';
 import { WALMART_APP_INTENT_URL, WALMART_TAB_NAME } from '../../src/lib/walmartNav.ts';
@@ -17,7 +19,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 function countValue(label: string): string {
-  const term = screen.getByText(label);
+  const term = screen.getByText(label, { selector: 'dt' });
   const value = term.parentElement?.querySelector('dd');
   if (!value) throw new Error(`missing count for ${label}`);
   return value.textContent ?? '';
@@ -118,7 +120,7 @@ describe('App', () => {
     await user.click(link);
     expect(open).not.toHaveBeenCalled();
 
-    expect(screen.getByRole('link', { name: 'Search again' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Search Walmart again' })).toBeInTheDocument();
     expect(screen.getByText('Pending')).toBeInTheDocument();
     expect(screen.getByText('Item 4 of 5')).toBeInTheDocument();
     expect(loadSession('demo')?.statuses['demo-jalapeno']?.status).toBe('pending');
@@ -130,7 +132,7 @@ describe('App', () => {
     const cart = screen.getByRole('link', { name: 'Open Walmart cart' });
     expect(cart).toHaveAttribute('href', 'https://www.walmart.com/cart');
     expect(cart).not.toHaveAttribute('target');
-    expect(screen.getByText(/cannot see your Walmart cart/)).toBeInTheDocument();
+    expect(screen.getByText(/cannot see your Walmart or Sam's Club cart/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'New session' }));
     expect(screen.getByText(/Mealie will not be changed/)).toBeInTheDocument();
@@ -400,7 +402,7 @@ describe('App API flows', () => {
     render(<App />);
     await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
     const search = screen.getByRole('link', { name: 'Search Walmart' });
-    expect(screen.getByLabelText('Walmart opens in')).toHaveValue('same-tab');
+    expect(screen.getByLabelText('Store pages open in')).toHaveValue('same-tab');
     expect(search).toHaveAttribute('href', walmartSearchUrl('boneless skinless chicken breast'));
     expect(search).not.toHaveAttribute('target', '_blank');
     expect(search).not.toHaveAttribute('target', WALMART_TAB_NAME);
@@ -420,7 +422,7 @@ describe('App API flows', () => {
     await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
     const search = screen.getByRole('link', { name: 'Search Walmart' });
     const searchUrl = walmartSearchUrl('boneless skinless chicken breast');
-    expect(screen.getByLabelText('Walmart opens in')).toHaveValue('reuse-tab');
+    expect(screen.getByLabelText('Store pages open in')).toHaveValue('reuse-tab');
     expect(search).toHaveAttribute('href', searchUrl);
     expect(search).toHaveAttribute('target', WALMART_TAB_NAME);
     expect(search).not.toHaveAttribute('rel');
@@ -433,24 +435,24 @@ describe('App API flows', () => {
     expect(open).toHaveBeenCalledTimes(1);
     expect(open.mock.calls[0]).toEqual([searchUrl, WALMART_TAB_NAME]);
     expect(open.mock.calls[0]).toHaveLength(2);
-    expect(screen.getByRole('link', { name: 'Search again' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Search Walmart again' })).toBeInTheDocument();
     expect(screen.getByText('Pending')).toBeInTheDocument();
     expect(screen.getByText('Item 1 of 5')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'boneless skinless chicken breast' })).toBeInTheDocument();
     expect(loadSession('demo')?.statuses['demo-chicken']?.status).toBe('pending');
     expect(loadSession('demo')?.activeItemId).toBe('demo-chicken');
 
-    await user.selectOptions(screen.getByLabelText('Walmart opens in'), 'new-tab');
+    await user.selectOptions(screen.getByLabelText('Store pages open in'), 'new-tab');
     expect(screen.getByText('Each search opens a new tab.')).toBeInTheDocument();
-    const blank = screen.getByRole('link', { name: 'Search again' });
+    const blank = screen.getByRole('link', { name: 'Search Walmart again' });
     expect(blank).toHaveAttribute('target', '_blank');
     expect(blank).toHaveAttribute('rel', 'noopener noreferrer');
     expect(screen.getByRole('link', { name: 'Open Walmart cart' })).toHaveAttribute('rel', 'noopener noreferrer');
 
     unmount();
     render(<App />);
-    const restored = screen.getByRole('link', { name: 'Search again' });
-    expect(screen.getByLabelText('Walmart opens in')).toHaveValue('new-tab');
+    const restored = screen.getByRole('link', { name: 'Search Walmart again' });
+    expect(screen.getByLabelText('Store pages open in')).toHaveValue('new-tab');
     expect(restored).toHaveAttribute('target', '_blank');
     expect(restored).toHaveAttribute('rel', 'noopener noreferrer');
     open.mockClear();
@@ -464,7 +466,7 @@ describe('App API flows', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => ({ focus() {} }) as Window);
     render(<App />);
     await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
-    await user.selectOptions(screen.getByLabelText('Walmart opens in'), 'same-tab');
+    await user.selectOptions(screen.getByLabelText('Store pages open in'), 'same-tab');
 
     const search = screen.getByRole('link', { name: 'Search Walmart' });
     expect(search).not.toHaveAttribute('target');
@@ -671,6 +673,116 @@ describe('App Mealie sync', () => {
     expect(merged?.statuses.s?.status).toBe('skipped');
     expect(merged?.items[0]?.quantityText).toBe('20 ounces');
     expect(screen.getByRole('heading', { level: 2, name: 'brioche bun' })).toBeInTheDocument();
+  });
+
+  it('defaults to Walmart, keeps trip-only store changes out of preferences, and remembers on request', async () => {
+    const user = userEvent.setup({ delay: null });
+    const open = vi.spyOn(window, 'open');
+    const { unmount } = render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
+    const term = 'boneless skinless chicken breast';
+
+    expect(screen.getByRole('button', { name: 'Walmart' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: "Sam's Club" })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('link', { name: 'Search Walmart' })).toHaveAttribute('href', walmartSearchUrl(term));
+
+    await user.click(screen.getByRole('button', { name: "Sam's Club" }));
+    const sams = screen.getByRole('link', { name: "Search Sam's Club" });
+    expect(sams).toHaveAttribute('href', samsClubSearchUrl(term));
+    expect(sams).not.toHaveAttribute('target');
+    expect(screen.getByRole('link', { name: "Open Sam's Club cart" })).toHaveAttribute('href', SAMS_CLUB_CART_URL);
+    sams.addEventListener('click', (event) => event.preventDefault());
+    await user.click(sams);
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: "Search Sam's Club again" })).toBeInTheDocument();
+    expect(loadSession('demo')?.statuses['demo-chicken']).toMatchObject({ status: 'pending', retailer: 'samsclub' });
+    expect(localStorage.getItem(RETAILER_PREFS_KEY)).toBeNull();
+
+    await user.click(screen.getByRole('checkbox', { name: `Remember Sam's Club for ${term}` }));
+    expect(screen.getByRole('checkbox', { name: `Remember Sam's Club for ${term}` })).toBeChecked();
+    expect(loadRetailerPrefs()[`name:${term}`]?.retailer).toBe('samsclub');
+    expect(loadSession('demo')?.statuses['demo-chicken']).not.toHaveProperty('retailer');
+
+    await user.click(screen.getByRole('button', { name: 'Walmart' }));
+    expect(screen.getByRole('link', { name: 'Search Walmart again' })).toHaveAttribute('href', walmartSearchUrl(term));
+    expect(screen.getByRole('checkbox', { name: `Remember Walmart for ${term}` })).not.toBeChecked();
+    expect(screen.getByText("Saved preference: Sam's Club. This change is for this trip only.")).toBeInTheDocument();
+    expect(loadRetailerPrefs()[`name:${term}`]?.retailer).toBe('samsclub');
+    await user.click(screen.getByRole('button', { name: "Sam's Club" }));
+    expect(loadSession('demo')?.statuses['demo-chicken']).not.toHaveProperty('retailer');
+
+    await user.click(screen.getByRole('button', { name: 'Got it' }));
+    expect(screen.getByRole('button', { name: 'Walmart' })).toHaveAttribute('aria-pressed', 'true');
+
+    unmount();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Previous item' }));
+    expect(screen.getByRole('heading', { level: 2, name: term })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: "Sam's Club" })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'View summary' }));
+    await user.click(screen.getByRole('button', { name: 'New session' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm new session' }));
+    expect(screen.getByRole('heading', { level: 2, name: term })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: "Search Sam's Club" })).toHaveAttribute('href', samsClubSearchUrl(term));
+    expect(loadSession('demo')?.statuses['demo-chicken']?.status).toBe('pending');
+  });
+
+  it('shares a food preference across lists, keeps it through a refresh, and groups the summary by store', async () => {
+    const user = userEvent.setup({ delay: null });
+    const beef = food('list-a', 'a-beef', 'ground beef', '1 lb');
+    const tomatoes = food('list-a', 'a-tom', 'tomatoes', '3');
+    beef.foodId = 'food-beef';
+    tomatoes.foodId = 'food-tom';
+    const lists: Lists = {
+      'list-a': { name: 'Groceries', items: [beef, tomatoes] },
+      'list-b': { name: 'Taco night', items: [{ ...food('list-b', 'b-beef', 'ground beef', '2 lb'), foodId: 'food-beef' }] },
+    };
+    serve(lists);
+
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^Groceries/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'ground beef' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: "Sam's Club" }));
+    await user.click(screen.getByRole('checkbox', { name: "Remember Sam's Club for ground beef" }));
+    expect(loadRetailerPrefs()['food:food-beef']?.retailer).toBe('samsclub');
+    await user.click(screen.getByRole('button', { name: 'Got it' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'tomatoes' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Search Walmart' })).toHaveAttribute('href', walmartSearchUrl('tomatoes'));
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+
+    const groups = screen.getByRole('region', { name: 'Items by store' });
+    expect(within(groups).getByText('Walmart — 1 item')).toBeInTheDocument();
+    expect(within(groups).getByText("Sam's Club — 1 item")).toBeInTheDocument();
+    expect(within(groups).getByText('1 got it · 0 skipped · 0 pending')).toBeInTheDocument();
+    expect(within(groups).getByText('0 got it · 1 skipped · 0 pending')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Walmart cart' })).toHaveAttribute('href', 'https://www.walmart.com/cart');
+    expect(screen.getByRole('link', { name: "Open Sam's Club cart" })).toHaveAttribute('href', SAMS_CLUB_CART_URL);
+    expect(countValue('Got it')).toBe('1');
+    expect(countValue('Skipped')).toBe('1');
+
+    lists['list-a'] = { name: 'Groceries', items: [{ ...beef, quantityText: '2 lb' }, tomatoes] };
+    await user.click(screen.getByRole('button', { name: 'Refresh from Mealie' }));
+    expect(await screen.findByText(/ground beef \(1 lb → 2 lb\)/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Update and keep progress/ }));
+    const merged = loadSession('list-a');
+    expect(merged?.statuses['a-beef']?.status).toBe('pending');
+    expect(merged?.statuses['a-tom']?.status).toBe('skipped');
+    expect(loadRetailerPrefs()['food:food-beef']?.retailer).toBe('samsclub');
+    expect(screen.getByRole('heading', { level: 2, name: 'tomatoes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Walmart' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Previous item' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'ground beef' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: "Sam's Club" })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Need: 2 lb')).toBeInTheDocument();
+    expect(screen.getByText('Pending')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Change list' }));
+    await user.click(await screen.findByRole('button', { name: /^Taco night/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'ground beef' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: "Sam's Club" })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('checkbox', { name: "Remember Sam's Club for ground beef" })).toBeChecked();
+    expect(screen.getByRole('link', { name: "Search Sam's Club" })).toHaveAttribute('href', samsClubSearchUrl('ground beef'));
   });
 
   it('says so when the saved list was deleted in Mealie', async () => {

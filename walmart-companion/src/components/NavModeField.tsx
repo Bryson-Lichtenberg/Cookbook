@@ -1,7 +1,7 @@
 import type { NavMode } from '../lib/walmartNav.ts';
 
 const HINTS: Record<NavMode, string> = {
-  'reuse-tab': 'Switch back here with the tabs button. The next search reuses the same Walmart tab.',
+  'reuse-tab': 'Switch back here with the tabs button. The next search reuses the same store tab.',
   'same-tab': 'After adding to cart, press Back until you return. Your place is saved.',
   'new-tab': 'Each search opens a new tab.',
 };
@@ -14,7 +14,7 @@ type NavModeFieldProps = {
 export function NavModeField({ mode, onChange }: NavModeFieldProps) {
   return (
     <div className="nav-mode">
-      <label htmlFor="walmart-opens-in">Walmart opens in</label>
+      <label htmlFor="walmart-opens-in">Store pages open in</label>
       <select
         id="walmart-opens-in"
         value={mode}
@@ -24,7 +24,7 @@ export function NavModeField({ mode, onChange }: NavModeFieldProps) {
         }}
       >
         <option value="same-tab">This tab (press Back to return)</option>
-        <option value="reuse-tab">One Walmart tab (reused)</option>
+        <option value="reuse-tab">One store tab (reused)</option>
         <option value="new-tab">New tab each time</option>
       </select>
       <p className="nav-hint">{HINTS[mode]}</p>

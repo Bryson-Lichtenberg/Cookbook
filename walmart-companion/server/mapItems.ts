@@ -66,6 +66,8 @@ function mapOne(
     checkedInMealie: raw.checked === true,
     searchTerm: name,
   };
+  const foodId = nameSource === 'food' && isRecord(raw.food) ? textField(raw.food.id) : '';
+  if (foodId) item.foodId = foodId;
   if (note && nameSource !== 'note') item.note = note;
   const label = textField(isRecord(raw.label) ? raw.label.name : undefined);
   if (label) item.label = label;

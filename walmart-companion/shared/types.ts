@@ -22,6 +22,8 @@ export type ShoppingItem = {
   name: string;
   /** Where `name` came from; anything other than 'food' deserves a "check this" hint. */
   nameSource: NameSource;
+  /** Mealie food ID, when the item is linked to a food. Key for remembered store preferences. */
+  foodId?: string;
   /** Quantity + unit for the shopper, e.g. "1.5 lb", "2 cans", "1". Empty string when unknown. */
   quantityText: string;
   note?: string;
@@ -76,11 +78,15 @@ export type ApiError = {
 
 export type SessionItemStatus = 'pending' | 'got-it' | 'skipped';
 
+export type Retailer = 'walmart' | 'samsclub';
+
 export type SessionItem = {
   itemId: string;
   status: SessionItemStatus;
   searchOverride?: string;
-  /** Set when the user tapped Search Walmart. Informational only; never implies Got it. */
+  /** Store chosen for this trip only. Unset means the remembered preference, else Walmart. */
+  retailer?: Retailer;
+  /** Set when the user tapped a store search. Informational only; never implies Got it. */
   lastSearchedAt?: string;
   updatedAt?: string;
 };

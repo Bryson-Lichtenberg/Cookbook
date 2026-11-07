@@ -66,6 +66,7 @@ Mealie error mapping: network failure, timeout (8 s), or Mealie 5xx gives `503 m
 - `searchTerm`: `name`. Search terms are never built from the full `display` line.
 - `recipeNames`: recipe names resolved from the list's `recipeReferences` by `recipeId`; omitted when none resolve.
 - `rawDisplay`: Mealie `display` when non-empty.
+- `foodId`: `food.id` when the name came from the food (`nameSource: 'food'`). Used only as the browser's store-preference key; not part of change detection.
 - Order: unchecked before checked, then `position`, then `label` (items without a label last), then `name` (case-insensitive), then `id`.
 
 ## Browser session (UI)
@@ -76,12 +77,20 @@ Mealie error mapping: network failure, timeout (8 s), or Mealie 5xx gives `503 m
 - Merging a fresh Mealie fetch into an existing session matches by item ID only, never by index. Unchanged items keep their status. New items start pending. Items whose display fields changed keep their status and are flagged, except a got-it item whose quantity changed, which goes back to pending. Removed items move to `removedItems`. The user chooses **Update and keep progress** or **Start fresh with the new list**; nothing is reset silently. If more than half of the saved items are gone, Start fresh is the recommended choice. A fetch with no changes skips the choice and only updates `fetchedAt`.
 - The open Mealie list is checked automatically (at most every 15 seconds) on load, on returning to the tab, and on a back-forward cache restore. A detected change only shows **Review changes**; it is never applied without a tap.
 - If Mealie is unreachable and a saved session exists, the UI keeps working from the snapshot and shows a "Mealie offline — using saved list from <time>" banner.
+- An unchanged fetch also copies `foodId` onto the saved items, so sessions saved before food IDs were sent pick them up without a "changed" prompt.
 
-## Walmart links
+## Store choice (UI)
 
-- Search: `new URL('https://www.walmart.com/search')` with `searchParams.set('q', term)`. Opened by a user tap on an `<a target="_blank" rel="noopener noreferrer">`. Never auto-opened and never framed.
-- Cart / review: `https://www.walmart.com/cart`. Whether it routes to the Android app is unverified until tested on the phone.
-- **Got it** is the shopper's self-report. The companion never claims to know cart state.
+- `SessionItem.retailer` (`'walmart' | 'samsclub'`, optional) is a trip-only choice inside the session. It is independent of `status` and survives merges, including a got-it item reopened by a quantity change.
+- Remembered stores live in `walmart-companion:v1:retailers` as `{ version: 1, byKey: { [key]: { retailer, name, updatedAt } } }`, independent of any session or list.
+- Keys, most specific first: `food:<Mealie food id>`, then `name:<NFKC, lowercased, whitespace-collapsed name>`. `fallback`-named items have no key and cannot be remembered. Saving writes the most specific key; forgetting removes the key that matched.
+- Effective store = session choice, else remembered store, else Walmart. A switch that matches the remembered store clears the session choice, so the item follows the preference. Switching never writes a preference; only the **Remember** checkbox does.
+
+## Store links
+
+- Search: `new URL('https://www.walmart.com/search')` or `new URL('https://www.samsclub.com/search')` with `searchParams.set('q', term)`. Opened by a user tap; target depends on the navigation mode (default: same tab, no `target`). Never auto-opened and never framed. Sam's Club's `/search?q=` was verified to return its results page directly (HTTP 200, no redirect).
+- Carts: `https://www.walmart.com/cart`, `https://www.samsclub.com/cart`.
+- **Got it** is the shopper's self-report. The companion never claims to know cart state at either store.
 
 ## File ownership
 

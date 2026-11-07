@@ -10,9 +10,13 @@ import {
   isMajorChange,
   isUnchanged,
   jumpTo,
+  markFetched,
   markSearched,
+  parseBrowserSession,
   previewMerge,
+  retailerOf,
   searchPhrase,
+  setRetailer,
   setSearchOverride,
 } from '../../src/lib/shoppingSession.ts';
 
@@ -206,5 +210,58 @@ describe('merge by stable id', () => {
     const grown = previewMerge(session, [item('a', 'apples'), item('b', 'bread'), item('x', 'chicken thigh')]);
     expect(isMajorChange(session, grown)).toBe(false);
     expect(isUnchanged(previewMerge(session, session.items))).toBe(true);
+  });
+});
+
+describe('store choice', () => {
+  it('is separate from status and survives status, search, and reset edits', () => {
+    let session = sessionWith([item('a', 'ground beef'), item('b', 'tomatoes')]);
+    expect(retailerOf(session, 'a')).toBe('walmart');
+    expect(retailerOf(session, 'a', 'samsclub')).toBe('samsclub');
+
+    session = setRetailer(session, 'a', 'samsclub', NOW);
+    expect(session.statuses.a?.status).toBe('pending');
+    expect(retailerOf(session, 'a', 'walmart')).toBe('samsclub');
+    expect(setRetailer(session, 'a', 'samsclub', NOW)).toBe(session);
+
+    session = setSearchOverride(session, 'a', '80/20 ground beef', NOW);
+    session = clearSearchOverride(session, 'a', NOW);
+    session = markSearched(session, 'a', NOW);
+    session = applyStatus(session, 'a', 'got-it', NOW);
+    expect(session.statuses.a).toMatchObject({ status: 'got-it', retailer: 'samsclub' });
+    expect(session.statuses.a?.searchOverride).toBeUndefined();
+
+    session = setRetailer(session, 'a', null, NOW);
+    expect(session.statuses.a).not.toHaveProperty('retailer');
+    expect(session.statuses.a?.status).toBe('got-it');
+  });
+
+  it('keeps store choices through a merge, including a got-it item reopened by a quantity change', () => {
+    let session = sessionWith([item('a', 'ground beef', { quantityText: '1 lb' }), item('b', 'rice')]);
+    session = setRetailer(session, 'a', 'samsclub', NOW);
+    session = setRetailer(session, 'b', 'samsclub', NOW);
+    session = applyStatus(session, 'a', 'got-it', NOW);
+    session = applyStatus(session, 'b', 'skipped', NOW);
+    const merged = applyMerge(session, {
+      listId: 'list-1',
+      listName: 'Groceries',
+      fetchedAt: '2026-11-08T00:00:00.000Z',
+      items: [item('a', 'ground beef', { quantityText: '2 lb' }), item('b', 'rice'), item('c', 'lettuce')],
+    }, '2026-11-08T00:00:00.000Z');
+    expect(merged.statuses.a).toMatchObject({ status: 'pending', retailer: 'samsclub' });
+    expect(merged.statuses.b).toMatchObject({ status: 'skipped', retailer: 'samsclub' });
+    expect(merged.statuses.c).not.toHaveProperty('retailer');
+    expect(parseBrowserSession(JSON.parse(JSON.stringify(merged)))).toEqual(merged);
+  });
+
+  it('copies new food ids on an unchanged fetch without counting them as changes', () => {
+    const session = sessionWith([item('a', 'ground beef'), item('b', 'salt')]);
+    const fresh = [item('a', 'ground beef', { foodId: 'f-beef' }), item('b', 'salt')];
+    expect(isUnchanged(previewMerge(session, fresh))).toBe(true);
+    const fetched = markFetched(session, '2026-11-08T00:00:00.000Z', fresh);
+    expect(fetched.items[0]?.foodId).toBe('f-beef');
+    expect(fetched.items[1]).toBe(session.items[1]);
+    expect(fetched.updatedAt).toBe(session.updatedAt);
+    expect(markFetched(session, NOW).items).toBe(session.items);
   });
 });

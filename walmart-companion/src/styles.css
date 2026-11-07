@@ -7,6 +7,8 @@
   --line: #d5dbe3;
   --blue: #0071dc;
   --blue-dark: #004f9a;
+  --sams: #00427a;
+  --sams-dark: #002a4f;
   --green: #0b7a32;
   --green-dark: #085c26;
   --amber: #8a5a00;
@@ -460,6 +462,139 @@ input:not([type]) {
   width: 100%;
   min-height: 48px;
   font-size: 1.05rem;
+}
+
+.btn-search-samsclub {
+  background: var(--sams);
+  border-color: var(--sams-dark);
+}
+
+.store-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.store-toggle {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  gap: 6px;
+  align-items: center;
+}
+
+.store-label {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+button.store-option {
+  min-height: 44px;
+  padding: 6px 8px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  border-color: #8aa0b8;
+  color: var(--text);
+}
+
+button.store-option.is-selected {
+  color: #fff;
+}
+
+button.store-walmart.is-selected {
+  background: var(--blue);
+  border-color: var(--blue-dark);
+}
+
+button.store-samsclub.is-selected {
+  background: var(--sams);
+  border-color: var(--sams-dark);
+}
+
+.shop label.remember,
+label.remember {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.95rem;
+  line-height: 1.25;
+}
+
+.remember input {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--blue);
+}
+
+.badge-store-samsclub {
+  background: #e3ebf6;
+  color: var(--sams-dark);
+}
+
+.store-group {
+  padding: 0;
+}
+
+.store-group summary {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 48px;
+  padding: 10px 44px 10px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.store-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.store-group summary::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 18px;
+  width: 10px;
+  height: 10px;
+  border-right: 3px solid var(--muted);
+  border-bottom: 3px solid var(--muted);
+  transform: translateY(-70%) rotate(45deg);
+}
+
+.store-group[open] summary::after {
+  transform: translateY(-30%) rotate(-135deg);
+}
+
+.store-group-title {
+  font-weight: 800;
+}
+
+.store-group-meta {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.store-items {
+  list-style: none;
+  margin: 0;
+  padding: 0 14px 10px;
+}
+
+.store-items li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
 }
 
 .btn-copy {
