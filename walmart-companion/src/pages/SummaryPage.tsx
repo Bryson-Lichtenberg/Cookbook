@@ -10,7 +10,6 @@ type SummaryPageProps = {
   onReview: () => void;
   onFinishPending: () => void;
   onNewSession: () => void;
-  onBackToLists: () => void;
 };
 
 function FinishShopping({ mode }: { mode: NavMode }) {
@@ -36,7 +35,6 @@ export function SummaryPage({
   onReview,
   onFinishPending,
   onNewSession,
-  onBackToLists,
 }: SummaryPageProps) {
   const [confirming, setConfirming] = useState(false);
   const counts = sessionCounts(session);
@@ -103,9 +101,6 @@ export function SummaryPage({
           New session
         </button>
       )}
-      <button type="button" className="btn btn-ghost" onClick={onBackToLists}>
-        Back to lists
-      </button>
     </div>
   );
 }

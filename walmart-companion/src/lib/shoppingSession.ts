@@ -42,6 +42,8 @@ export type MergePreview = {
   added: ShoppingItem[];
   removed: ShoppingItem[];
   changed: ShoppingItem[];
+  /** Got-it items whose quantity changed. The merge sets them back to pending. */
+  requantified: { item: ShoppingItem; before: string }[];
 };
 
 const NAME_SOURCES: readonly NameSource[] = ['food', 'note', 'display', 'fallback'];
@@ -430,16 +432,39 @@ export function previewMerge(session: BrowserSession, freshItems: readonly Shopp
   const freshIds = new Set(freshItems.map((item) => item.id));
   const added: ShoppingItem[] = [];
   const changed: ShoppingItem[] = [];
+  const requantified: MergePreview['requantified'] = [];
   for (const item of freshItems) {
     const previous = oldById.get(item.id);
     if (!previous) added.push(item);
-    else if (!sameDisplay(previous, item)) changed.push(item);
+    else if (!sameDisplay(previous, item)) {
+      changed.push(item);
+      if (previous.quantityText !== item.quantityText && statusOf(session, item.id) === 'got-it') {
+        requantified.push({ item, before: previous.quantityText });
+      }
+    }
   }
   const removed = session.items.filter((item) => !freshIds.has(item.id));
-  return { added, removed, changed };
+  return { added, removed, changed, requantified };
 }
 
-/** Match by item id only. Unchanged and changed items keep their status. New items are pending. */
+export function isUnchanged(preview: MergePreview): boolean {
+  return preview.added.length === 0 && preview.removed.length === 0 && preview.changed.length === 0;
+}
+
+/** More than half of the saved items are gone, so the saved progress mostly no longer applies. */
+export function isMajorChange(session: BrowserSession, preview: MergePreview): boolean {
+  return session.items.length > 0 && preview.removed.length * 2 > session.items.length;
+}
+
+/** Records a fetch that found no changes. `updatedAt` stays the time of the last shopping progress. */
+export function markFetched(session: BrowserSession, fetchedAt: string): BrowserSession {
+  return { ...session, fetchedAt };
+}
+
+/**
+ * Match by item id only. Unchanged and changed items keep their status, except a got-it item whose
+ * quantity changed goes back to pending so the extra amount is not missed. New items are pending.
+ */
 export function applyMerge(
   session: BrowserSession,
   fresh: ShoppingItemsResponse,
@@ -448,6 +473,7 @@ export function applyMerge(
   const preview = previewMerge(session, fresh.items);
   const freshIds = new Set(fresh.items.map((item) => item.id));
   const oldIds = new Set(session.items.map((item) => item.id));
+  const requantifiedIds = new Set(preview.requantified.map((entry) => entry.item.id));
   const statuses: Record<string, SessionItem> = {};
   for (const item of fresh.items) {
     if (!oldIds.has(item.id)) {
@@ -455,9 +481,13 @@ export function applyMerge(
       continue;
     }
     const existing = session.statuses[item.id];
-    statuses[item.id] = existing
-      ? { ...existing, itemId: item.id }
-      : { itemId: item.id, status: 'pending', updatedAt: now };
+    if (!existing) {
+      statuses[item.id] = { itemId: item.id, status: 'pending', updatedAt: now };
+    } else if (requantifiedIds.has(item.id)) {
+      statuses[item.id] = { ...existing, itemId: item.id, status: 'pending', updatedAt: now };
+    } else {
+      statuses[item.id] = { ...existing, itemId: item.id };
+    }
   }
   const removedItems = [
     ...session.removedItems.filter(

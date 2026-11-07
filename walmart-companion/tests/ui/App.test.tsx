@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ShoppingItem } from '../../shared/types.ts';
 import { App } from '../../src/App.tsx';
-import { createSession, type BrowserSession } from '../../src/lib/shoppingSession.ts';
+import { applyStatus, createSession, type BrowserSession } from '../../src/lib/shoppingSession.ts';
 import { loadSession, saveSession, sessionStorageKey } from '../../src/lib/storage.ts';
 import { walmartSearchUrl } from '../../src/lib/walmartLinks.ts';
 import { WALMART_APP_INTENT_URL, WALMART_TAB_NAME } from '../../src/lib/walmartNav.ts';
@@ -100,7 +100,7 @@ describe('App', () => {
     expect(screen.getByText('Need: 1 pt')).toBeInTheDocument();
     expect(screen.getByText('Note: for coffee')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Previous item' }));
     expect(screen.getByText('Item 2 of 5')).toBeInTheDocument();
     expect(screen.getByText('Skipped')).toBeInTheDocument();
 
@@ -531,5 +531,153 @@ describe('App API flows', () => {
     expect(screen.getByText('Pending')).toBeInTheDocument();
     expect(loadSession('demo')?.statuses['demo-jalapeno']?.status).toBe('pending');
     expect(loadSession('demo')?.activeItemId).toBe('demo-jalapeno');
+  });
+});
+
+describe('App Mealie sync', () => {
+  type Lists = Record<string, { name: string; items: ShoppingItem[] }>;
+
+  function food(listId: string, id: string, name: string, quantityText = '1'): ShoppingItem {
+    return { id, listId, name, nameSource: 'food', quantityText, searchTerm: name };
+  }
+
+  function shopping(listId: string, listName: string, items: ShoppingItem[]): BrowserSession {
+    return createSession({
+      listId,
+      listName,
+      source: 'mealie',
+      items,
+      fetchedAt: '2026-11-07T20:00:00.000Z',
+      now: '2026-11-07T20:00:00.000Z',
+    });
+  }
+
+  function serve(lists: Lists) {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/session')) return json({ authenticated: true });
+      if (url.endsWith('/api/shopping-lists')) {
+        return json({
+          lists: Object.entries(lists).map(([id, list]) => ({ id, name: list.name, itemCount: list.items.length })),
+        });
+      }
+      const match = /\/api\/shopping-lists\/([^/]+)\/items$/.exec(url);
+      const list = match ? lists[decodeURIComponent(match[1] ?? '')] : undefined;
+      if (match && list) {
+        return json({
+          listId: match[1],
+          listName: list.name,
+          items: list.items,
+          fetchedAt: new Date().toISOString(),
+        });
+      }
+      if (match) return json({ error: 'list_not_found', message: 'Shopping list not found' }, 404);
+      return json({ error: 'not_found', message: 'missing' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('reopens an old saved list, and Change list leads to the current Groceries list', async () => {
+    const user = userEvent.setup({ delay: null });
+    const old = food('list-old', 'old-1', 'oat milk');
+    saveSession(shopping('list-old', 'TEST — Pilot 01', [old]));
+    const fetchMock = serve({
+      'list-old': { name: 'TEST — Pilot 01', items: [old] },
+      'list-g': {
+        name: 'Groceries',
+        items: [food('list-g', 'g-1', 'boneless skinless chicken thigh', '20 ounces'), food('list-g', 'g-2', 'salt')],
+      },
+    });
+
+    render(<App />);
+    expect(screen.getByRole('heading', { level: 2, name: 'oat milk' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous item' })).toBeInTheDocument();
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Change list' }));
+
+    await user.click(await screen.findByRole('button', { name: /^Groceries/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'boneless skinless chicken thigh' })).toBeInTheDocument();
+    expect(screen.getByText('Need: 20 ounces')).toBeInTheDocument();
+    expect(screen.getByText('Item 1 of 2')).toBeInTheDocument();
+    expect(localStorage.getItem('walmart-companion:v1:last')).toBe('list-g');
+    expect(loadSession('list-old')?.items[0]?.name).toBe('oat milk');
+    const listCalls = fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/api/shopping-lists'));
+    expect(listCalls).toHaveLength(2);
+  });
+
+  it('notices on open that the list was replaced and recommends starting fresh', async () => {
+    const user = userEvent.setup({ delay: null });
+    let saved = shopping('list-g', 'Groceries', [food('list-g', 'a', 'apples'), food('list-g', 'b', 'bread')]);
+    saved = applyStatus(saved, 'a', 'got-it', '2026-11-07T20:01:00.000Z');
+    saveSession(saved);
+    serve({
+      'list-g': {
+        name: 'Groceries',
+        items: [food('list-g', 'c', 'boneless skinless chicken thigh', '20 ounces'), food('list-g', 'd', 'avocado')],
+      },
+    });
+
+    render(<App />);
+    expect(screen.getByRole('heading', { level: 2, name: 'bread' })).toBeInTheDocument();
+    expect(await screen.findByText('Groceries changed in Mealie.')).toBeInTheDocument();
+    expect(loadSession('list-g')?.items.map((entry) => entry.id)).toEqual(['a', 'b']);
+
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Groceries changed a lot in Mealie' })).toBeInTheDocument();
+    const fresh = screen.getByRole('button', { name: 'Start fresh with the new list (2 items)' });
+    expect(fresh).toHaveClass('btn-primary');
+    await user.click(fresh);
+    expect(screen.getByRole('heading', { level: 2, name: 'boneless skinless chicken thigh' })).toBeInTheDocument();
+    expect(screen.queryByText('Groceries changed in Mealie.')).not.toBeInTheDocument();
+    expect(loadSession('list-g')?.items.map((entry) => entry.id)).toEqual(['c', 'd']);
+  });
+
+  it('refreshes in place: up to date, then a quantity change keeps progress and reopens that item', async () => {
+    const user = userEvent.setup({ delay: null });
+    const chicken = food('list-g', 'c', 'boneless skinless chicken thigh', '10 ounces');
+    const salt = food('list-g', 's', 'salt');
+    const bun = food('list-g', 'b', 'brioche bun', '2');
+    let saved = shopping('list-g', 'Groceries', [chicken, salt, bun]);
+    saved = applyStatus(saved, 'c', 'got-it', '2026-11-07T20:01:00.000Z');
+    saved = applyStatus(saved, 's', 'skipped', '2026-11-07T20:02:00.000Z');
+    saveSession(saved);
+    const lists: Lists = { 'list-g': { name: 'Groceries', items: [chicken, salt, bun] } };
+    serve(lists);
+
+    render(<App />);
+    expect(screen.getByRole('heading', { level: 2, name: 'brioche bun' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Refresh from Mealie' }));
+    expect(await screen.findByText('Up to date — 3 items match Mealie.')).toBeInTheDocument();
+
+    lists['list-g'] = { name: 'Groceries', items: [{ ...chicken, quantityText: '20 ounces' }, salt, bun] };
+    await user.click(screen.getByRole('button', { name: 'Refresh from Mealie' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Groceries changed in Mealie' })).toBeInTheDocument();
+    expect(screen.getByText(/boneless skinless chicken thigh \(10 ounces → 20 ounces\)/)).toBeInTheDocument();
+    expect(screen.getByText('Updating keeps 1 checked or skipped item unchanged. Nothing changes until you choose.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Update and keep progress/ }));
+
+    const merged = loadSession('list-g');
+    expect(merged?.statuses.c?.status).toBe('pending');
+    expect(merged?.statuses.s?.status).toBe('skipped');
+    expect(merged?.items[0]?.quantityText).toBe('20 ounces');
+    expect(screen.getByRole('heading', { level: 2, name: 'brioche bun' })).toBeInTheDocument();
+  });
+
+  it('says so when the saved list was deleted in Mealie', async () => {
+    saveSession(shopping('list-gone', 'Groceries', [food('list-gone', 'a', 'apples')]));
+    serve({});
+    render(<App />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Groceries no longer exists in Mealie.');
+    expect(screen.getByRole('button', { name: 'Change list' })).toBeEnabled();
   });
 });

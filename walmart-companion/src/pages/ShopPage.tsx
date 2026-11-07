@@ -31,7 +31,6 @@ type ShopPageProps = {
   onBack: () => void;
   onJump: (itemId: string) => void;
   onSummary: () => void;
-  onRefresh: () => void;
   onCloseOverview: () => void;
   onOpenOverview: () => void;
   navMode: NavMode;
@@ -50,7 +49,6 @@ export function ShopPage({
   onBack,
   onJump,
   onSummary,
-  onRefresh,
   onCloseOverview,
   onOpenOverview,
   navMode,
@@ -73,7 +71,6 @@ export function ShopPage({
       onBack={onBack}
       onJump={onJump}
       onSummary={onSummary}
-      onRefresh={onRefresh}
       onCloseOverview={onCloseOverview}
       onOpenOverview={onOpenOverview}
       navMode={navMode}
@@ -97,7 +94,6 @@ function ShopItem({
   onBack,
   onJump,
   onSummary,
-  onRefresh,
   onCloseOverview,
   onOpenOverview,
   navMode,
@@ -183,11 +179,6 @@ function ShopItem({
           <button type="button" className="btn btn-ghost btn-compact" onClick={onSummary}>
             View summary
           </button>
-          {session.source === 'mealie' ? (
-            <button type="button" className="btn btn-ghost btn-compact" onClick={onRefresh} disabled={busy}>
-              Refresh from Mealie
-            </button>
-          ) : null}
           <WalmartLink className="btn btn-ghost btn-compact" href={WALMART_CART_URL} mode={navMode}>
             Open Walmart cart
           </WalmartLink>
@@ -197,7 +188,9 @@ function ShopItem({
       </div>
       {overview ? null : (
         <div className="action-bar">
-          <button type="button" className="btn btn-ghost btn-back" onClick={onBack}>Back</button>
+          <button type="button" className="btn btn-ghost btn-back" onClick={onBack} aria-label="Previous item">
+            Prev
+          </button>
           <button type="button" className="btn btn-good" onClick={onGotIt}>Got it</button>
           <button type="button" className="btn btn-skip" onClick={onSkip}>Skip</button>
         </div>

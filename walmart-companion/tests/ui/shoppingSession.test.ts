@@ -7,8 +7,11 @@ import {
   enterReview,
   finishPending,
   goBack,
+  isMajorChange,
+  isUnchanged,
   jumpTo,
   markSearched,
+  previewMerge,
   searchPhrase,
   setSearchOverride,
 } from '../../src/lib/shoppingSession.ts';
@@ -157,9 +160,11 @@ describe('merge by stable id', () => {
     const apples = item('a', 'apples');
     const bread = item('b', 'bread');
     const carrots = item('c', 'carrots', { quantityText: '2 lb', note: 'organic' });
-    let session = sessionWith([apples, bread, carrots]);
+    const eggs = item('e', 'eggs', { quantityText: '12' });
+    let session = sessionWith([apples, bread, carrots, eggs]);
     session = applyStatus(session, 'a', 'got-it', '2026-11-07T08:01:00.000Z');
     session = applyStatus(session, 'b', 'skipped', '2026-11-07T08:02:00.000Z');
+    session = applyStatus(session, 'e', 'got-it', '2026-11-07T08:02:30.000Z');
     session = setSearchOverride(session, 'a', 'honeycrisp', '2026-11-07T08:03:00.000Z');
     expect(session.activeItemId).toBe('c');
 
@@ -170,21 +175,36 @@ describe('merge by stable id', () => {
       items: [
         item('c', 'carrots', { quantityText: '2 lb', note: 'organic' }),
         item('a', 'apples', { quantityText: '3 lb' }),
+        item('e', 'eggs', { quantityText: '12', note: 'large' }),
         item('d', 'dill'),
       ],
     };
+    const preview = previewMerge(session, fresh.items);
+    expect(preview.requantified).toEqual([{ item: fresh.items[1], before: '1' }]);
+    expect(isUnchanged(preview)).toBe(false);
+    expect(isMajorChange(session, preview)).toBe(false);
     const merged = applyMerge(session, fresh, '2026-11-08T00:00:00.000Z');
 
-    expect(merged.items.map((entry) => entry.id)).toEqual(['c', 'a', 'd']);
+    expect(merged.items.map((entry) => entry.id)).toEqual(['c', 'a', 'e', 'd']);
     expect(merged.statuses.c?.status).toBe('pending');
-    expect(merged.statuses.a?.status).toBe('got-it');
+    expect(merged.statuses.a?.status).toBe('pending');
     expect(merged.statuses.a?.searchOverride).toBe('honeycrisp');
+    expect(merged.statuses.e?.status).toBe('got-it');
     expect(merged.statuses.d?.status).toBe('pending');
     expect(merged.statuses.b).toBeUndefined();
     expect(merged.removedItems.map((entry) => entry.id)).toEqual(['b']);
     expect(merged.removedItems[0]?.name).toBe('bread');
-    expect(merged.changedItemIds).toEqual(['a']);
+    expect(merged.changedItemIds).toEqual(['a', 'e']);
     expect(merged.activeItemId).toBe('c');
     expect(merged.fetchedAt).toBe('2026-11-08T00:00:00.000Z');
+  });
+
+  it('calls a list whose saved items are mostly gone a major change', () => {
+    const session = sessionWith([item('a', 'apples'), item('b', 'bread'), item('c', 'carrots')]);
+    const replaced = previewMerge(session, [item('a', 'apples'), item('x', 'chicken thigh')]);
+    expect(isMajorChange(session, replaced)).toBe(true);
+    const grown = previewMerge(session, [item('a', 'apples'), item('b', 'bread'), item('x', 'chicken thigh')]);
+    expect(isMajorChange(session, grown)).toBe(false);
+    expect(isUnchanged(previewMerge(session, session.items))).toBe(true);
   });
 });

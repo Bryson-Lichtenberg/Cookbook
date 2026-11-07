@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ShoppingItemsResponse, ShoppingListSummary } from '../shared/types.ts';
 import {
+  ClientError,
   explainError,
   getListItems,
   getSessionStatus,
@@ -21,9 +22,12 @@ import {
   enterReview,
   finishPending,
   goBack,
+  isUnchanged,
   jumpTo,
+  markFetched,
   markSearched,
   openSavedSession,
+  previewMerge,
   setSearchOverride,
   showSummary,
   type BrowserSession,
@@ -32,6 +36,7 @@ import {
 import { loadLastSession, loadSession, saveSession } from './lib/storage.ts';
 import { loadNavMode, saveNavMode, type NavMode } from './lib/walmartNav.ts';
 import { formatClockTime } from './lib/time.ts';
+import { SessionBar } from './components/SessionBar.tsx';
 import { ListPickerPage } from './pages/ListPickerPage.tsx';
 import { MergePage } from './pages/MergePage.tsx';
 import { ShopPage } from './pages/ShopPage.tsx';
@@ -46,10 +51,17 @@ type Phase =
       fresh: ShoppingItemsResponse;
       saved: BrowserSession;
       source: SessionSource;
-      back: 'lists' | 'shop';
+      back: 'lists' | 'shop' | 'summary';
     }
   | { kind: 'shop' }
   | { kind: 'summary' };
+
+/** Minimum gap between automatic change checks, so tab switches do not hammer Mealie. */
+const AUTO_CHECK_INTERVAL_MS = 15_000;
+
+function isListGone(error: unknown): boolean {
+  return error instanceof ClientError && error.kind === 'list_not_found';
+}
 
 function screenFor(session: BrowserSession | null): Phase {
   if (!session) return { kind: 'lists' };
@@ -80,11 +92,14 @@ export function App() {
   const [banner, setBanner] = useState<string | null>(null);
   const [overview, setOverview] = useState(false);
   const [navMode, setNavMode] = useState<NavMode>(() => loadNavMode());
+  const [update, setUpdate] = useState<ShoppingItemsResponse | null>(null);
+  const [listGone, setListGone] = useState(false);
 
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
+  const lastCheckRef = useRef(0);
 
   function commit(next: BrowserSession) {
     sessionRef.current = next;
@@ -98,6 +113,45 @@ export function App() {
     setPhase(next);
   }
 
+  function clearSyncNotices() {
+    setUpdate(null);
+    setListGone(false);
+  }
+
+  /** Quietly compares the open Mealie list with Mealie and offers the changes. Never applies them. */
+  async function checkForChanges() {
+    const current = sessionRef.current;
+    const at = phaseRef.current.kind;
+    if (!current || current.source !== 'mealie' || (at !== 'shop' && at !== 'summary')) return;
+    if (Date.now() - lastCheckRef.current < AUTO_CHECK_INTERVAL_MS) return;
+    lastCheckRef.current = Date.now();
+    try {
+      const fresh = await getListItems(current.listId);
+      const latest = sessionRef.current;
+      if (!latest || latest.listId !== fresh.listId) return;
+      setListGone(false);
+      if (isUnchanged(previewMerge(latest, fresh.items))) {
+        commit(markFetched(latest, fresh.fetchedAt));
+        setUpdate(null);
+      } else {
+        setUpdate(fresh);
+      }
+    } catch (error) {
+      if (isListGone(error) && sessionRef.current?.listId === current.listId) setListGone(true);
+    }
+  }
+
+  async function loadLists() {
+    try {
+      const data = await getShoppingLists();
+      setLists(data.lists);
+      setListError(null);
+    } catch (error) {
+      if (isUnauthorized(error)) setAuth('out');
+      else setListError(explainError(error));
+    }
+  }
+
   useEffect(() => {
     const persist = () => {
       const current = sessionRef.current;
@@ -105,6 +159,7 @@ export function App() {
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') persist();
+      else void checkForChanges();
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', persist);
@@ -117,6 +172,7 @@ export function App() {
       phaseRef.current = next;
       setOverview(false);
       setPhase(next);
+      void checkForChanges();
     };
     window.addEventListener('pageshow', onPageShow);
     return () => {
@@ -142,7 +198,9 @@ export function App() {
           if (cancelled) return;
           if (isUnauthorized(error)) setAuth('out');
           else setListError(explainError(error));
+          return;
         }
+        await checkForChanges();
       } catch (error) {
         if (cancelled) return;
         setAuth('unreachable');
@@ -198,8 +256,11 @@ export function App() {
     const fresh = demoItemsResponse(now());
     const saved = loadSession(DEMO_LIST_ID);
     if (saved) {
-      const back = phaseRef.current.kind === 'shop' ? 'shop' : 'lists';
-      move({ kind: 'merge', fresh, saved, source: 'demo', back });
+      if (isUnchanged(previewMerge(saved, fresh.items))) {
+        resumeSaved(markFetched(saved, fresh.fetchedAt));
+        return;
+      }
+      move({ kind: 'merge', fresh, saved, source: 'demo', back: 'lists' });
       return;
     }
     const next = createSession({
@@ -215,13 +276,19 @@ export function App() {
     move({ kind: 'shop' });
   }
 
+  function resumeSaved(saved: BrowserSession) {
+    const opened = openSavedSession(saved, now());
+    commit(opened);
+    setBanner(null);
+    clearSyncNotices();
+    move(opened.view === 'summary' ? { kind: 'summary' } : { kind: 'shop' });
+  }
+
   function onResume() {
     const current = sessionRef.current;
     if (!current) return;
-    const opened = openSavedSession(current, now());
-    commit(opened);
-    setBanner(null);
-    move(opened.view === 'summary' ? { kind: 'summary' } : { kind: 'shop' });
+    resumeSaved(current);
+    void checkForChanges();
   }
 
   function continueOffline(saved: BrowserSession) {
@@ -243,7 +310,12 @@ export function App() {
         setListError('This list has no items.');
         return;
       }
+      lastCheckRef.current = Date.now();
       if (saved) {
+        if (isUnchanged(previewMerge(saved, fresh.items))) {
+          resumeSaved(markFetched(saved, fresh.fetchedAt));
+          return;
+        }
         move({ kind: 'merge', fresh, saved, source: 'mealie', back: 'lists' });
         return;
       }
@@ -256,6 +328,7 @@ export function App() {
       });
       commit(next);
       setBanner(null);
+      clearSyncNotices();
       move({ kind: 'shop' });
     } catch (error) {
       if (isUnauthorized(error)) {
@@ -277,14 +350,29 @@ export function App() {
   async function onRefresh() {
     const current = sessionRef.current;
     if (!current || current.source !== 'mealie') return;
+    const back = phaseRef.current.kind === 'summary' ? 'summary' : 'shop';
     setBusy('Loading list…');
+    lastCheckRef.current = Date.now();
     try {
       const fresh = await getListItems(current.listId);
-      move({ kind: 'merge', fresh, saved: current, source: 'mealie', back: 'shop' });
+      const latest = sessionRef.current ?? current;
+      clearSyncNotices();
+      if (isUnchanged(previewMerge(latest, fresh.items))) {
+        commit(markFetched(latest, fresh.fetchedAt));
+        setBanner(`Up to date — ${fresh.items.length} items match Mealie.`);
+        return;
+      }
+      setBanner(null);
+      move({ kind: 'merge', fresh, saved: latest, source: 'mealie', back });
     } catch (error) {
       if (isUnauthorized(error)) {
         setLoginError(explainError(error));
         showPasscode();
+        return;
+      }
+      if (isListGone(error)) {
+        setBanner(null);
+        setListGone(true);
         return;
       }
       if (isOffline(error)) {
@@ -303,6 +391,7 @@ export function App() {
     const next = applyMerge(current.saved, current.fresh, now());
     commit(next);
     setBanner(null);
+    clearSyncNotices();
     move(next.view === 'summary' ? { kind: 'summary' } : { kind: 'shop' });
   }
 
@@ -318,13 +407,21 @@ export function App() {
     });
     commit(next);
     setBanner(null);
+    clearSyncNotices();
     move(next.items.length === 0 ? { kind: 'summary' } : { kind: 'shop' });
   }
 
   function onCancelMerge() {
     const current = phaseRef.current;
     if (current.kind !== 'merge') return;
-    move(current.back === 'shop' ? { kind: 'shop' } : { kind: 'lists' });
+    move({ kind: current.back });
+  }
+
+  function onReviewUpdate() {
+    const current = sessionRef.current;
+    if (!current || !update || update.listId !== current.listId) return;
+    const back = phaseRef.current.kind === 'summary' ? 'summary' : 'shop';
+    move({ kind: 'merge', fresh: update, saved: current, source: 'mealie', back });
   }
 
   function onMark(status: 'got-it' | 'skipped') {
@@ -419,12 +516,11 @@ export function App() {
 
   function onBackToLists() {
     const current = sessionRef.current;
-    if (!current) {
-      move({ kind: 'lists' });
-      return;
-    }
-    commit(backToLists(current, now()));
+    if (current) commit(backToLists(current, now()));
+    setBanner(null);
+    clearSyncNotices();
     move({ kind: 'lists' });
+    if (auth === 'in') void loadLists();
   }
 
   let body = null;
@@ -452,7 +548,6 @@ export function App() {
         onBack={onBackItem}
         onJump={onJump}
         onSummary={onSummary}
-        onRefresh={() => void onRefresh()}
         onOpenOverview={() => setOverview(true)}
         onCloseOverview={() => setOverview(false)}
         navMode={navMode}
@@ -465,7 +560,6 @@ export function App() {
         onReview={onReview}
         onFinishPending={onFinishPending}
         onNewSession={onNewSession}
-        onBackToLists={onBackToLists}
       />
     );
   } else {
@@ -498,6 +592,17 @@ export function App() {
         <p className="connection" role="status">{connectionLabel(auth)}</p>
       </header>
       <main className="main">
+        {(phase.kind === 'shop' || phase.kind === 'summary') && session ? (
+          <SessionBar
+            session={session}
+            busy={busy !== null}
+            hasUpdate={update !== null && update.listId === session.listId}
+            listGone={listGone}
+            onRefresh={() => void onRefresh()}
+            onReviewUpdate={onReviewUpdate}
+            onChangeList={onBackToLists}
+          />
+        ) : null}
         {banner && phase.kind !== 'lists' && phase.kind !== 'merge' ? (
           <p className="banner" role="status">{banner}</p>
         ) : null}

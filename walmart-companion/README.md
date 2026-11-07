@@ -38,7 +38,9 @@ To change it, edit that line and run `docker compose up -d walmart-companion`. S
 1. In Mealie (or the Mealie Recipes app), add recipe ingredients to a shopping list, e.g. **Groceries**.
 2. On the phone, open the companion, sign in, and tap the list.
 3. For each item: check or edit the **Search phrase**, tap **Search Walmart**, pick a product in Walmart, add it to the cart, then switch back and tap **Got it**. Tap **Skip** to come back to it later.
-4. **View all items** jumps to any item. **Back** goes to the previous item.
+4. **View all items** jumps to any item. **Prev** (bottom left) goes to the previous item.
+
+The bar at the top of the shopping and summary screens has **Refresh from Mealie** (pull the latest list now) and **Change list** (back to the list of Mealie lists). It also shows when the list was last synced. Each time the companion opens or you switch back to it, it checks Mealie quietly. If the list changed, a **Review changes** button appears; nothing changes until you tap it.
 5. When nothing is pending, the summary leads with **Finish shopping**: **Open Walmart cart**, and on Android **Open Walmart app** to add extras and schedule pickup or delivery. It also shows Got it / Skipped / Pending counts and **Review skipped**.
 
 To pick up an interrupted trip, open the companion again. It returns to the item you were on, or offers **Resume** on the list screen.
@@ -47,7 +49,7 @@ To pick up an interrupted trip, open the companion again. It returns to the item
 
 Progress is saved in the phone browser after every tap. Leaving the page, switching apps, refreshing, or closing the browser does not lose it. Clearing the browser's site data does. Progress does not sync between devices.
 
-Reopening a list you already started asks whether to **Resume with updates** (keeps your progress, adds new Mealie items as pending, and lists removed or changed items) or **Start fresh**. If Mealie is down, the companion keeps working from the saved copy and shows a "Mealie offline" banner.
+When a refresh finds nothing new, the companion says "Up to date" and keeps going. When the list changed, it asks whether to **Update and keep progress** (new Mealie items are added as pending, removed and changed items are listed) or **Start fresh with the new list**. If most of your saved items are gone, for example after you cleared the list in Mealie and added new recipes, **Start fresh** is the recommended (blue) choice. An item you marked Got it whose quantity then changed, such as chicken going from 10 to 20 ounces after a second recipe, goes back to pending so you can buy the extra. If Mealie is down, the companion keeps working from the saved copy and shows a "Mealie offline" banner.
 
 The companion never changes Mealie. Checked items in Mealie stay as they are, and the companion's Got it does not check anything off in Mealie.
 
@@ -115,7 +117,8 @@ Layout:
 | "Mealie offline" banner | Mealie is down or restarting. Check `docker compose ps`. Saved progress keeps working. |
 | "UI not built" | The image was built without the UI. Run `docker compose up -d --build walmart-companion`. |
 | "Too many login attempts" | Wait 5 minutes, or run `docker compose restart walmart-companion` (the lockout is kept in memory; Mealie is not affected). |
-| List missing items | The companion shows what Mealie has. Tap **Refresh from Mealie**, then **Resume with updates**. |
+| List missing items or shows an old list | Check the list name above the item. If it's the wrong list, tap **Change list** and pick the right one. Otherwise tap **Refresh from Mealie**, then **Update and keep progress** or **Start fresh with the new list**. |
+| Every item says `Need: 1` | The Mealie Recipes app added the recipes without quantities. See [Known limitations](#known-limitations). |
 
 ## Known limitations
 

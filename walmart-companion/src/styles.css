@@ -485,6 +485,52 @@ input:not([type]) {
   padding: 6px 8px;
 }
 
+.session-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.session-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.session-actions .btn {
+  width: 100%;
+}
+
+.sync-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.update-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--amber-bg);
+  color: #5c4300;
+  font-weight: 700;
+}
+
+.update-note span {
+  min-width: 0;
+}
+
+.update-note .btn-primary {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 6px 12px;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
 .secondary-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
