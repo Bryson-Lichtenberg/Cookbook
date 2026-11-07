@@ -122,4 +122,5 @@ Layout:
 - Quantities come from Mealie. The Mealie Recipes app's **Add all ingredients** adds every item as quantity `1` unless its exact-quantities setting is on, so the companion shows `Need: 1`.
 - Search phrases start from the Mealie food name. Edits apply only to the current session and are not saved back to Mealie.
 - Progress lives in one browser on one device.
-- Whether Walmart links open the Android app has not been verified on the phone yet.
+- Walmart search links open in Samsung Internet, not the Walmart app. That's the intended flow: the cart is shared with the app through your Walmart account (verified on the phone).
+- Tab reuse is proven in desktop Chromium. Samsung Internet's behavior is pending a phone test.
