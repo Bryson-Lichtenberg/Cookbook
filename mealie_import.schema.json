@@ -1,0 +1,237 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cookbook.local/schemas/mealie-import-v1.json",
+  "title": "Mealie recipe import v1",
+  "description": "One recipe for the local Mealie v3.30.0 importer. Field names match Mealie's recipe write model. Do not emit database ids, slugs, reference ids, or display strings. The importer resolves food and unit ids.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "recipeIngredient", "recipeInstructions", "extras"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Recipe title. Maps to Mealie name."
+    },
+    "description": {
+      "type": ["string", "null"],
+      "description": "Recipe description. Use null when the source has none. Do not invent one."
+    },
+    "recipeServings": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "description": "Mealie recipeServings. Null when the source does not state a serving count. Mealie stores an unknown count as 0."
+    },
+    "recipeYieldQuantity": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "description": "Numeric yield count. Null when unstated. Mealie stores unknown as 0."
+    },
+    "recipeYield": {
+      "type": ["string", "null"],
+      "description": "Yield unit label, such as pint or cookies. Null when unstated."
+    },
+    "prepTime": {
+      "type": ["string", "null"],
+      "description": "Mealie prepTime string. Use an ISO-8601 duration or a short clock phrase only. Put freeze, chill, and other non-clock timing in notes."
+    },
+    "cookTime": {
+      "type": ["string", "null"],
+      "description": "Mealie cookTime string. There is no separate cookTimeSeconds field."
+    },
+    "performTime": {
+      "type": ["string", "null"],
+      "description": "Mealie performTime string for active hands-on time."
+    },
+    "totalTime": {
+      "type": ["string", "null"],
+      "description": "Mealie totalTime string."
+    },
+    "orgURL": {
+      "type": ["string", "null"],
+      "description": "Source URL when one exists. Maps to Mealie orgURL."
+    },
+    "recipeCategory": {
+      "type": "array",
+      "description": "Mealie recipeCategory entries. Name only; the server assigns slug and id.",
+      "items": { "$ref": "#/$defs/organizer" }
+    },
+    "tags": {
+      "type": "array",
+      "description": "Mealie tags. Name only.",
+      "items": { "$ref": "#/$defs/organizer" }
+    },
+    "tools": {
+      "type": "array",
+      "description": "Mealie tools. Name only.",
+      "items": { "$ref": "#/$defs/organizer" }
+    },
+    "recipeIngredient": {
+      "type": "array",
+      "description": "Ingredient lines in source order. A section is Mealie's ingredient title, repeated on each line in that section. Use null when the source has no section label.",
+      "items": { "$ref": "#/$defs/ingredient" }
+    },
+    "recipeInstructions": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Mealie recipeInstructions. Step text is required.",
+      "items": { "$ref": "#/$defs/instruction" }
+    },
+    "nutrition": {
+      "description": "Mealie Nutrition. Values are strings, as in the API. There is no basis field; record an unknown basis in notes and extras.",
+      "anyOf": [{ "$ref": "#/$defs/nutrition" }, { "type": "null" }]
+    },
+    "notes": {
+      "type": "array",
+      "description": "Mealie notes. Use these for timing that is not a clock duration, review warnings, and nutrition basis.",
+      "items": { "$ref": "#/$defs/note" }
+    },
+    "extras": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "required": ["importRecordId"],
+      "properties": {
+        "importRecordId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stable id for this source recipe. Re-import updates the Mealie recipe with this extras value."
+        }
+      },
+      "description": "Copied onto the Mealie recipe extras map. Every value must be a string."
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Subset of Mealie RecipeSettings. showNutrition defaults to false on the server; set it true when nutrition numbers should be visible.",
+      "properties": {
+        "public": { "type": "boolean" },
+        "showNutrition": { "type": "boolean" },
+        "showAssets": { "type": "boolean" },
+        "landscapeView": { "type": "boolean" },
+        "disableComments": { "type": "boolean" },
+        "locked": { "type": "boolean" }
+      }
+    }
+  },
+  "$defs": {
+    "organizer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "foodRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "description": "Mealie CreateIngredientFood reduced to a name. Do not include an id.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "unitRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "description": "Mealie CreateIngredientUnit reduced to a name and optional abbreviation. Do not include an id. Prefer the catalog word (gram, teaspoon, pinch) and put g or tsp in abbreviation.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "abbreviation": { "type": ["string", "null"] }
+      }
+    },
+    "substitution": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One alternative. food is resolved to substituteFoodId when that food already exists. An unknown food is kept as note text and is not added to the food catalog.",
+      "properties": {
+        "food": { "anyOf": [{ "$ref": "#/$defs/foodRef" }, { "type": "null" }] },
+        "note": { "type": ["string", "null"] }
+      }
+    },
+    "ingredient": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": ["string", "null"],
+          "description": "Mealie ingredient section title. Null means this line is not in a labeled section."
+        },
+        "quantity": {
+          "type": ["number", "null"],
+          "description": "One number, or null. Mealie cannot store a range. For a range, leave quantity null and put the printed range in note and originalText. Do not pick a midpoint. For a pinch, dash, or splash with no number, use 1 so Mealie will display the unit."
+        },
+        "unit": {
+          "description": "Null when the source gives no unit.",
+          "anyOf": [{ "$ref": "#/$defs/unitRef" }, { "type": "null" }]
+        },
+        "food": {
+          "description": "Food name without brand. Put the brand in note. Null for a section header that has no food.",
+          "anyOf": [{ "$ref": "#/$defs/foodRef" }, { "type": "null" }]
+        },
+        "note": {
+          "type": ["string", "null"],
+          "description": "Mealie ingredient note: brand, qualifier, printed range, or alternate measure."
+        },
+        "originalText": {
+          "type": ["string", "null"],
+          "description": "The ingredient line as printed. Maps to Mealie originalText."
+        },
+        "optional": {
+          "type": "boolean",
+          "description": "Not a Mealie field. true is written into the note as the word optional."
+        },
+        "substitutions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/substitution" }
+        }
+      }
+    },
+    "instruction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "title": {
+          "type": ["string", "null"],
+          "description": "Mealie RecipeStep title, used as an instruction section. Null when the source has no section."
+        },
+        "summary": { "type": ["string", "null"] },
+        "text": { "type": "string", "minLength": 1 },
+        "durationSeconds": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Mealie RecipeStep durationSeconds. Omit or null when the step has no duration. Minimum 1."
+        }
+      }
+    },
+    "nutrition": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Same keys as Mealie Nutrition. Use a numeric string such as \"135\", not \"135 kcal\"; the Mealie labels already name the nutrient. Use null for nutrients the source does not give.",
+      "properties": {
+        "calories": { "type": ["string", "null"] },
+        "carbohydrateContent": { "type": ["string", "null"] },
+        "cholesterolContent": { "type": ["string", "null"] },
+        "fatContent": { "type": ["string", "null"] },
+        "fiberContent": { "type": ["string", "null"] },
+        "proteinContent": { "type": ["string", "null"] },
+        "saturatedFatContent": { "type": ["string", "null"] },
+        "sodiumContent": { "type": ["string", "null"] },
+        "sugarContent": { "type": ["string", "null"] },
+        "transFatContent": { "type": ["string", "null"] },
+        "unsaturatedFatContent": { "type": ["string", "null"] }
+      }
+    },
+    "note": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "text"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

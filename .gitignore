@@ -1,0 +1,11 @@
+.env
+.mealie-token
+.DS_Store
+data/
+backups/
+imports/cookbooks/
+*.log
+walmart-companion/.env
+node_modules/
+dist/
+coverage/

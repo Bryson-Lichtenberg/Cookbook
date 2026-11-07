@@ -1,0 +1,143 @@
+{
+  "name": "Vanilla",
+  "description": null,
+  "recipeServings": null,
+  "recipeYieldQuantity": null,
+  "recipeYield": null,
+  "prepTime": null,
+  "cookTime": null,
+  "performTime": null,
+  "totalTime": null,
+  "orgURL": "https://drive.google.com/file/d/1dIhTkzZq_TGG7HBUgONK2IFHj2LbkxFy/view",
+  "recipeCategory": [],
+  "tags": [
+    { "name": "Ninja Creami" },
+    { "name": "Dessert" },
+    { "name": "Base Flavors" }
+  ],
+  "tools": [
+    { "name": "Ninja Creami" }
+  ],
+  "recipeIngredient": [
+    {
+      "title": null,
+      "quantity": 400,
+      "unit": { "name": "gram", "abbreviation": "g" },
+      "food": { "name": "fat-free milk" },
+      "note": "Fairlife",
+      "originalText": "400g Fat Free Fairlife Milk",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": null,
+      "quantity": null,
+      "unit": { "name": "gram", "abbreviation": "g" },
+      "food": { "name": "sweetener" },
+      "note": "40-45 g; type not specified",
+      "originalText": "40-45g sweetener",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": null,
+      "quantity": 5,
+      "unit": { "name": "gram", "abbreviation": "g" },
+      "food": { "name": "vanilla bean paste" },
+      "note": "also shown as 1 tsp",
+      "originalText": "5g (1 tsp) vanilla bean paste (or extract)",
+      "optional": false,
+      "substitutions": [
+        { "food": { "name": "vanilla extract" }, "note": null }
+      ]
+    },
+    {
+      "title": null,
+      "quantity": 1,
+      "unit": { "name": "pinch" },
+      "food": { "name": "salt" },
+      "note": null,
+      "originalText": "A pinch of salt",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": null,
+      "quantity": 1,
+      "unit": { "name": "gram", "abbreviation": "g" },
+      "food": { "name": "xanthan gum" },
+      "note": "also shown as 1/4 tsp",
+      "originalText": "1g (¼ tsp) xanthan gum",
+      "optional": false,
+      "substitutions": []
+    }
+  ],
+  "recipeInstructions": [
+    {
+      "title": null,
+      "summary": null,
+      "text": "Blend all ingredients for the base and freeze (at least 16 hours).",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Run your pint under hot water for at least 60 seconds.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Spin on “Lite Ice Cream” setting.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Spin on “Respin” setting.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Respin again if powdery.",
+      "durationSeconds": null
+    }
+  ],
+  "nutrition": {
+    "calories": "135",
+    "carbohydrateContent": "10",
+    "cholesterolContent": null,
+    "fatContent": "0",
+    "fiberContent": null,
+    "proteinContent": "22",
+    "saturatedFatContent": null,
+    "sodiumContent": null,
+    "sugarContent": null,
+    "transFatContent": null,
+    "unsaturatedFatContent": null
+  },
+  "notes": [
+    {
+      "title": "Timing",
+      "text": "Freeze at least 16 hours; additional steps as stated in recipe."
+    },
+    {
+      "title": "Import review",
+      "text": "Serving yield is not stated on the page. Nutrition basis is not stated; the printed panel was 135 cal, 10g carbohydrate, 0g fat, 22g protein. Sweetener type is not specified."
+    }
+  ],
+  "extras": {
+    "importRecordId": "creami-cravings-2025-p006-vanilla",
+    "sourceBookTitle": "Creami Cravings: The Ultimate Ninja Creami Recipe Book",
+    "sourceFileName": "Creami Cravings - 2025-12-24.pdf",
+    "sourcePdfPages": "6",
+    "sourceSection": "Base Flavors",
+    "nutritionBasis": "unknown",
+    "nutritionRawText": "135 cal 10g C, 0g F, 22g P"
+  },
+  "settings": {
+    "public": false,
+    "showNutrition": true
+  }
+}

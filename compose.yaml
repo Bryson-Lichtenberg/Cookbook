@@ -1,0 +1,18 @@
+services:
+  mealie:
+    image: ghcr.io/mealie-recipes/mealie:v3.30.0
+    container_name: cookbook-mealie
+    restart: unless-stopped
+    ports:
+      - "${MEALIE_BIND_HOST:-127.0.0.1}:9925:9000"
+    environment:
+      ALLOW_SIGNUP: "false"
+      DB_ENGINE: "sqlite"
+      TZ: "America/Denver"
+      BASE_URL: "${MEALIE_BASE_URL:-http://localhost:9925}"
+    volumes:
+      - ./data/mealie:/app/data
+    deploy:
+      resources:
+        limits:
+          memory: 1000M
