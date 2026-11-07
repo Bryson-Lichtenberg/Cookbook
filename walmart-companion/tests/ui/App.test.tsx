@@ -1,0 +1,395 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ShoppingItem } from '../../shared/types.ts';
+import { App } from '../../src/App.tsx';
+import { createSession, type BrowserSession } from '../../src/lib/shoppingSession.ts';
+import { loadSession, saveSession, sessionStorageKey } from '../../src/lib/storage.ts';
+import { walmartSearchUrl } from '../../src/lib/walmartLinks.ts';
+
+const PASSCODE = 'pane-42-lantern';
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function countValue(label: string): string {
+  const term = screen.getByText(label);
+  const value = term.parentElement?.querySelector('dd');
+  if (!value) throw new Error(`missing count for ${label}`);
+  return value.textContent ?? '';
+}
+
+function assertStorageHasNoSecrets(passcode: string) {
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index) ?? '';
+    const value = localStorage.getItem(key) ?? '';
+    const blob = `${key}\n${value}`;
+    expect(blob).not.toContain('token');
+    expect(blob).not.toContain('Bearer');
+    expect(blob).not.toContain(passcode);
+  }
+}
+
+function mealieList(listId: string, listName: string, itemName: string): BrowserSession {
+  const shoppingItem: ShoppingItem = {
+    id: `${listId}-item`,
+    listId,
+    name: itemName,
+    nameSource: 'food',
+    quantityText: '1 qt',
+    searchTerm: itemName,
+  };
+  const session = createSession({
+    listId,
+    listName,
+    source: 'mealie',
+    items: [shoppingItem],
+    fetchedAt: '2026-11-06T15:04:00.000Z',
+    now: '2026-11-06T15:04:00.000Z',
+  });
+  return { ...session, view: 'lists' };
+}
+
+describe('App', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal('fetch', vi.fn(async () => json({ authenticated: false })));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('shops the demo list, keeps search from changing status, and restores progress', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { unmount } = render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
+    expect(screen.getByText('Item 1 of 5')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'boneless skinless chicken breast' })).toBeInTheDocument();
+    expect(screen.getByText('Need: 1.5 lb')).toBeInTheDocument();
+    expect(document.querySelector('iframe')).toBeNull();
+
+    const phrase = screen.getByLabelText('Search phrase');
+    await user.clear(phrase);
+    await user.type(phrase, 'chicken breast');
+    expect(screen.getByRole('link', { name: 'Search Walmart' })).toHaveAttribute(
+      'href',
+      walmartSearchUrl('chicken breast'),
+    );
+    const edited = loadSession('demo');
+    expect(edited?.items[0]?.name).toBe('boneless skinless chicken breast');
+    expect(edited?.statuses['demo-chicken']?.searchOverride).toBe('chicken breast');
+    expect(edited?.statuses['demo-chicken']?.status).toBe('pending');
+    await user.click(screen.getByRole('button', { name: 'Reset search phrase' }));
+    expect(screen.getByLabelText('Search phrase')).toHaveValue('boneless skinless chicken breast');
+
+    await user.click(screen.getByRole('button', { name: 'Got it' }));
+    expect(screen.getByText('Item 2 of 5')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '2% milk' })).toBeInTheDocument();
+    expect(screen.getByText('Label: Dairy')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.getByText('Item 3 of 5')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'half & half' })).toBeInTheDocument();
+    expect(screen.getByText('Need: 1 pt')).toBeInTheDocument();
+    expect(screen.getByText('Note: for coffee')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByText('Item 2 of 5')).toBeInTheDocument();
+    expect(screen.getByText('Skipped')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'View all items' }));
+    const dialog = screen.getByRole('dialog', { name: 'All items' });
+    await user.click(within(dialog).getByRole('button', { name: /jalapeño peppers/ }));
+    expect(screen.getByText('Item 4 of 5')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'jalapeño peppers' })).toBeInTheDocument();
+
+    const link = screen.getByRole('link', { name: 'Search Walmart' });
+    expect(link).toHaveAttribute('href', 'https://www.walmart.com/search?q=jalape%C3%B1o+peppers');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    link.addEventListener('click', (event) => event.preventDefault());
+    await user.click(link);
+
+    expect(screen.getByRole('link', { name: 'Search again' })).toBeInTheDocument();
+    expect(screen.getByText('Pending')).toBeInTheDocument();
+    expect(screen.getByText('Item 4 of 5')).toBeInTheDocument();
+    expect(loadSession('demo')?.statuses['demo-jalapeno']?.status).toBe('pending');
+
+    await user.click(screen.getByRole('button', { name: 'View summary' }));
+    expect(countValue('Got it')).toBe('1');
+    expect(countValue('Skipped')).toBe('1');
+    expect(countValue('Pending')).toBe('3');
+    const cart = screen.getByRole('link', { name: 'Open Walmart cart' });
+    expect(cart).toHaveAttribute('href', 'https://www.walmart.com/cart');
+    expect(cart).toHaveAttribute('target', '_blank');
+    expect(cart).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByText(/cannot see your Walmart cart/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'New session' }));
+    expect(screen.getByText(/Mealie will not be changed/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(countValue('Got it')).toBe('1');
+
+    unmount();
+    render(<App />);
+    expect(countValue('Got it')).toBe('1');
+    expect(countValue('Skipped')).toBe('1');
+    expect(countValue('Pending')).toBe('3');
+
+    const restored = loadSession('demo');
+    expect(restored?.version).toBe(1);
+    expect(restored?.statuses['demo-chicken']?.status).toBe('got-it');
+    expect(restored?.statuses['demo-milk']?.status).toBe('skipped');
+    expect(restored?.statuses['demo-jalapeno']?.status).toBe('pending');
+    expect(restored?.statuses['demo-jalapeno']?.lastSearchedAt).toEqual(expect.any(String));
+    expect(restored?.items.find((entry) => entry.id === 'demo-chicken')?.name).toBe(
+      'boneless skinless chicken breast',
+    );
+    expect(localStorage.getItem('walmart-companion:v1:last')).toBe('demo');
+
+    await user.click(screen.getByRole('button', { name: 'Review skipped' }));
+    expect(screen.getByText('Reviewing skipped items')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '2% milk' })).toBeInTheDocument();
+    expect(loadSession('demo')?.statuses['demo-chicken']?.status).toBe('got-it');
+  });
+
+  it('saves the session again on pagehide', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'boneless skinless chicken breast' })).toBeInTheDocument();
+    localStorage.setItem('walmart-companion:v1:session:demo', '{');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(JSON.parse(localStorage.getItem('walmart-companion:v1:session:demo') ?? 'null')).toMatchObject({
+      version: 1,
+    });
+  });
+
+  it('ignores a corrupt saved session and still offers the demo', () => {
+    localStorage.setItem('walmart-companion:v1:last', 'bad');
+    localStorage.setItem('walmart-companion:v1:session:bad', '{');
+    localStorage.setItem('keep-me', 'safe');
+    render(<App />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Walmart Shopping' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Demo: 5 ingredients' })).toBeInTheDocument();
+    expect(localStorage.getItem('keep-me')).toBe('safe');
+    expect(localStorage.getItem('walmart-companion:v1:session:bad')).toBe('{');
+  });
+
+  it('copies with the fallback when the page is not a secure context', async () => {
+    const user = userEvent.setup({ delay: null });
+    const writeText = vi.fn(async () => undefined);
+    const exec = vi.fn((command: string) => command === 'copy');
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, get: () => false });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    Object.defineProperty(document, 'execCommand', { configurable: true, writable: true, value: exec });
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
+    await user.click(screen.getByRole('button', { name: 'Copy search' }));
+
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(exec).toHaveBeenCalledWith('copy');
+    expect(document.querySelector('textarea')).toBeNull();
+  });
+
+  it('tells the shopper to long-press the search box when copy fails', async () => {
+    const user = userEvent.setup({ delay: null });
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, get: () => false });
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      writable: true,
+      value: () => false,
+    });
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
+    await user.click(screen.getByRole('button', { name: 'Copy search' }));
+    expect(await screen.findByText('Copy failed — long-press the search box')).toBeInTheDocument();
+  });
+});
+
+describe('App API flows', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('signs in without storing the passcode and logs out without deleting the session', async () => {
+    const user = userEvent.setup({ delay: null });
+    const saved = mealieList('list-1', 'Groceries', 'oat milk');
+    saveSession(saved);
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/login') && method === 'POST') {
+        expect(init?.body).toBe(JSON.stringify({ passcode: PASSCODE }));
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith('/api/logout')) return new Response(null, { status: 204 });
+      if (url.endsWith('/api/shopping-lists')) {
+        return json({ lists: [{ id: 'list-1', name: 'Groceries', itemCount: 4 }] });
+      }
+      if (url.endsWith('/api/session')) return json({ authenticated: false });
+      return json({ error: 'not_found', message: 'missing' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    const input = await screen.findByLabelText('Passcode');
+    expect(input).toHaveAttribute('type', 'password');
+    expect(input).toHaveAttribute('autocomplete', 'current-password');
+    await user.type(input, PASSCODE);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('button', { name: /^Groceries/ })).toHaveTextContent('4 items');
+    expect(screen.getByText('Connected')).toBeInTheDocument();
+    assertStorageHasNoSecrets(PASSCODE);
+    expect(loadSession('list-1')?.items[0]?.name).toBe('oat milk');
+
+    await user.click(screen.getByRole('button', { name: 'Log out' }));
+    expect(await screen.findByLabelText('Passcode')).toBeInTheDocument();
+    expect(loadSession('list-1')?.listName).toBe('Groceries');
+    assertStorageHasNoSecrets(PASSCODE);
+  });
+
+  it('shows the passcode form on 401 and keeps the saved session', async () => {
+    const user = userEvent.setup({ delay: null });
+    const saved = mealieList('list-1', 'Groceries', 'oat milk');
+    saveSession(saved);
+    const before = localStorage.getItem(sessionStorageKey('list-1'));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/session')) return json({ authenticated: true });
+      if (url.endsWith('/api/shopping-lists')) {
+        return json({ lists: [{ id: 'list-1', name: 'Groceries', itemCount: 1 }] });
+      }
+      if (url.endsWith('/items')) {
+        return json({ error: 'unauthorized', message: 'expired' }, 401);
+      }
+      return json({ error: 'not_found', message: 'missing' }, 404);
+    }));
+
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^Groceries/ }));
+    const input = await screen.findByLabelText('Passcode');
+    expect(input).toHaveAttribute('type', 'password');
+    expect(screen.getByText(/Sign in again to load your Mealie lists/)).toBeInTheDocument();
+    expect(localStorage.getItem(sessionStorageKey('list-1'))).toBe(before);
+    expect(loadSession('list-1')?.items[0]?.name).toBe('oat milk');
+    assertStorageHasNoSecrets(PASSCODE);
+  });
+
+  it('shows an offline banner when Mealie is unavailable and a saved session exists', async () => {
+    const user = userEvent.setup({ delay: null });
+    saveSession(mealieList('list-1', 'Groceries', 'oat milk'));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/session')) return json({ authenticated: true });
+      if (url.endsWith('/api/shopping-lists')) {
+        return json({ lists: [{ id: 'list-1', name: 'Groceries', itemCount: 1 }] });
+      }
+      if (url.endsWith('/items')) {
+        return json({ error: 'mealie_unavailable', message: 'connection refused' }, 503);
+      }
+      return json({ error: 'not_found', message: 'missing' }, 404);
+    }));
+
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^Groceries/ }));
+    expect(await screen.findByText(/Mealie offline — using saved list from /)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'oat milk' })).toBeInTheDocument();
+    expect(loadSession('list-1')?.items[0]?.name).toBe('oat milk');
+  });
+
+  it('continues from the snapshot when fetch throws a network TypeError', async () => {
+    const user = userEvent.setup({ delay: null });
+    saveSession(mealieList('list-2', 'Pantry', 'black beans'));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/session')) return json({ authenticated: true });
+      if (url.endsWith('/api/shopping-lists')) {
+        return json({ lists: [{ id: 'list-2', name: 'Pantry', itemCount: 1 }] });
+      }
+      if (url.endsWith('/items')) throw new TypeError('Failed to fetch');
+      return json({ error: 'not_found', message: 'missing' }, 404);
+    }));
+
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^Pantry/ }));
+    expect(await screen.findByText(/Mealie offline — using saved list from /)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'black beans' })).toBeInTheDocument();
+  });
+
+  it('shows a network message when Mealie cannot be reached and nothing is saved', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/session')) return json({ authenticated: true });
+      if (url.endsWith('/api/shopping-lists')) {
+        return json({ lists: [{ id: 'list-3', name: 'Freezer', itemCount: 2 }] });
+      }
+      if (url.endsWith('/items')) throw new TypeError('Failed to fetch');
+      return json({ error: 'not_found', message: 'missing' }, 404);
+    }));
+
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^Freezer/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be reached/);
+    expect(screen.getByRole('button', { name: 'Demo: 5 ingredients' })).toBeInTheDocument();
+    expect(localStorage.getItem(sessionStorageKey('list-3'))).toBeNull();
+  });
+
+  it('shows an empty-list message', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/session')) return json({ authenticated: true });
+      if (url.endsWith('/api/shopping-lists')) {
+        return json({ lists: [{ id: 'list-4', name: 'Empty', itemCount: 0 }] });
+      }
+      if (url.endsWith('/items')) {
+        return json({
+          listId: 'list-4',
+          listName: 'Empty',
+          items: [],
+          fetchedAt: '2026-11-07T00:00:00.000Z',
+        });
+      }
+      return json({ error: 'not_found', message: 'missing' }, 404);
+    }));
+
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^Empty/ }));
+    expect(await screen.findByText('This list has no items.')).toBeInTheDocument();
+    expect(screen.queryByText(/Item 1 of/)).not.toBeInTheDocument();
+  });
+
+  it('shows the invalid passcode message', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/login')) {
+        return json({ error: 'invalid_passcode', message: 'nope' }, 401);
+      }
+      if (url.endsWith('/api/session')) return json({ authenticated: false });
+      return json({ error: 'not_found', message: 'missing' }, init?.method === 'POST' ? 405 : 404);
+    }));
+
+    render(<App />);
+    await user.type(await screen.findByLabelText('Passcode'), 'wrong-pass');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That passcode is not correct.');
+    expect(screen.getByLabelText('Passcode')).toBeInTheDocument();
+    assertStorageHasNoSecrets('wrong-pass');
+  });
+});

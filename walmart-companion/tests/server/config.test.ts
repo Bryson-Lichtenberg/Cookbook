@@ -1,0 +1,94 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadConfig, type LoadConfigHooks } from '../../server/config.ts';
+
+const SECRET = '0123456789abcdef0123456789abcdef';
+
+function capture(env: NodeJS.ProcessEnv): { messages: string[]; code: number | undefined; config: ReturnType<typeof loadConfig> | undefined } {
+  const messages: string[] = [];
+  let code: number | undefined;
+  let config: ReturnType<typeof loadConfig> | undefined;
+  const hooks: LoadConfigHooks = {
+    write: (message) => messages.push(message),
+    exit: (status) => {
+      code = status;
+      throw new Error(`exit:${status}`);
+    },
+  };
+  try {
+    config = loadConfig(env, hooks);
+  } catch (err) {
+    if (!(err instanceof Error) || !err.message.startsWith('exit:')) throw err;
+  }
+  return { messages, code, config };
+}
+
+function validEnv(overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
+  return {
+    MEALIE_URL: 'http://localhost:9925/',
+    MEALIE_API_TOKEN: 'token-value-not-printed',
+    COMPANION_PASSCODE: 'pass',
+    COMPANION_SESSION_SECRET: SECRET,
+    ...overrides,
+  };
+}
+
+describe('loadConfig', () => {
+  it('names every missing variable and does not print values', () => {
+    const token = 'super-secret-token-value';
+    const result = capture({ MEALIE_API_TOKEN: token, COMPANION_PASSCODE: '   ' });
+    expect(result.code).toBe(1);
+    expect(result.messages).toEqual([
+      'Missing required environment variable(s): MEALIE_URL, COMPANION_PASSCODE, COMPANION_SESSION_SECRET',
+    ]);
+    expect(result.messages.join('\n')).not.toContain(token);
+  });
+
+  it('rejects a short session secret without echoing it', () => {
+    const secret = 'x'.repeat(31);
+    const result = capture(validEnv({ COMPANION_SESSION_SECRET: secret }));
+    expect(result.code).toBe(1);
+    expect(result.messages).toEqual(['COMPANION_SESSION_SECRET must be at least 32 characters']);
+    expect(result.messages.join('\n')).not.toContain(secret);
+  });
+
+  it('rejects a bad Mealie URL and an invalid port without echoing them', () => {
+    const badUrl = 'not a url secret-value-zz';
+    const urlResult = capture(validEnv({ MEALIE_URL: badUrl }));
+    expect(urlResult.messages[0]).toBe('MEALIE_URL must be an absolute http(s) URL');
+    expect(urlResult.messages.join('\n')).not.toContain('secret-value-zz');
+
+    const portResult = capture(validEnv({ PORT: 'nope' }));
+    expect(portResult.messages).toEqual(['PORT must be an integer from 1 to 65535']);
+    expect(portResult.messages.join('\n')).not.toContain('nope');
+    expect(capture(validEnv({ PORT: '0' })).code).toBe(1);
+    expect(capture(validEnv({ PORT: '65536' })).code).toBe(1);
+  });
+
+  it('applies defaults and normalizes the Mealie URL', () => {
+    const result = capture(validEnv());
+    expect(result.code).toBeUndefined();
+    expect(result.config?.mealieUrl).toBe('http://localhost:9925');
+    expect(result.config?.host).toBe('0.0.0.0');
+    expect(result.config?.port).toBe(9926);
+    expect(path.resolve(result.config?.staticDir ?? '')).toBe(
+      path.resolve(fileURLToPath(new URL('../../dist/', import.meta.url))),
+    );
+
+    const custom = capture(
+      validEnv({
+        MEALIE_URL: 'http://user:secretpass@localhost:9925/mealie/',
+        HOST: '127.0.0.1',
+        PORT: '9931',
+        STATIC_DIR: 'public',
+      }),
+    );
+    expect(custom.config).toMatchObject({
+      mealieUrl: 'http://localhost:9925/mealie',
+      host: '127.0.0.1',
+      port: 9931,
+      staticDir: path.resolve('public'),
+    });
+    expect(JSON.stringify(custom.config)).not.toContain('secretpass');
+  });
+});

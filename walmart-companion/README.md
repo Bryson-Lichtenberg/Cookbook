@@ -1,0 +1,109 @@
+# Walmart Shopping Companion
+
+A phone web page that walks one Mealie shopping list item by item. For each item you open a Walmart search, add a product in Walmart yourself, come back, and tap **Got it** or **Skip**. Checkout happens entirely in Walmart.
+
+**Phone URL (home Wi-Fi):** http://192.168.1.196:9926
+**On the Mac:** http://localhost:9926
+
+The IP is this Mac's current Wi-Fi address. If the router hands out a new one, see [Troubleshooting](#troubleshooting).
+
+## Start and stop
+
+The companion runs as a second service next to Mealie in the root `compose.yaml`. From the `Cookbook/` folder:
+
+```bash
+docker compose up -d                                  # start Mealie + companion (both restart with Docker Desktop)
+docker compose ps                                     # status; both should say "healthy"
+docker compose logs -f --tail=50 walmart-companion    # companion logs (method, path, status only)
+docker compose stop walmart-companion                 # stop only the companion; Mealie keeps running
+docker compose up -d --build walmart-companion        # rebuild after code changes
+```
+
+Nothing needs to be run per grocery session. If Docker Desktop is running, the companion is up.
+
+## Sign in
+
+The page asks for a passcode before it shows Mealie lists. The passcode is in `walmart-companion/.env`:
+
+```bash
+grep COMPANION_PASSCODE walmart-companion/.env
+```
+
+To change it, edit that line and run `docker compose up -d walmart-companion`. Sign-in lasts 30 days per browser. Changing `COMPANION_SESSION_SECRET` signs out every device.
+
+**Demo: 5 ingredients** works without signing in and without Mealie. Use it to test the Walmart round trip.
+
+## Shopping flow
+
+1. In Mealie (or the Mealie Recipes app), add recipe ingredients to a shopping list, e.g. **Groceries**.
+2. On the phone, open the companion, sign in, and tap the list.
+3. For each item: check or edit the **Search phrase**, tap **Search Walmart**, pick a product in Walmart, add it to the cart, then switch back and tap **Got it**. Tap **Skip** to come back to it later.
+4. **View all items** jumps to any item. **Back** goes to the previous item.
+5. When nothing is pending, the summary shows Got it / Skipped / Pending counts, **Review skipped**, and **Open Walmart cart** for checkout.
+
+**Got it is your own confirmation.** The companion cannot see your Walmart cart and never claims to.
+
+Progress is saved in the phone browser after every tap. Leaving the page, switching apps, refreshing, or closing Chrome does not lose it. Clearing Chrome's site data does. Progress does not sync between devices.
+
+Reopening a list you already started asks whether to **Resume with updates** (keeps your progress, adds new Mealie items as pending, and lists removed or changed items) or **Start fresh**. If Mealie is down, the companion keeps working from the saved copy and shows a "Mealie offline" banner.
+
+The companion never changes Mealie. Checked items in Mealie stay as they are, and the companion's Got it does not check anything off in Mealie.
+
+## Walmart links
+
+Search opens `https://www.walmart.com/search?q=<your phrase>` in a new tab. The phrase is URL-encoded. Android decides whether that link opens the Walmart app or stays in Chrome. Both work. The cart button opens `https://www.walmart.com/cart`.
+
+On plain `http://` LAN pages Chrome usually blocks the clipboard API, so **Copy search** falls back to an older copy method. If it says "Copy failed", long-press the search box and copy manually.
+
+The companion does not call Walmart APIs, scrape Walmart, embed Walmart pages, or automate the cart or checkout.
+
+## Security
+
+- The Mealie API token is a dedicated token named `walmart-companion`. It lives only in `walmart-companion/.env` (git-ignored, mode 600) and inside the container. The browser never receives it.
+- Mealie tokens carry the full permissions of the user who created them. Mealie v3.30.0 has no read-only tokens. The companion server only sends `GET` requests. To revoke the token, delete `walmart-companion` under Mealie → Profile → API Tokens, then create a new one and update `.env`.
+- The login cookie is `HttpOnly` and `SameSite=Strict`. Five wrong passcodes from one device in 15 minutes lock that device out for 5 minutes. Cross-origin `POST`s are rejected, and no CORS headers are sent.
+- Traffic is plain HTTP on the home network. Use it only on trusted Wi-Fi. Do not port-forward 9926 or put it behind a public tunnel.
+- Mac-only mode: set `COMPANION_BIND_HOST=127.0.0.1` in the root `.env`, then run `docker compose up -d walmart-companion`.
+
+## Development
+
+```bash
+cd walmart-companion
+npm install
+npm run check          # typecheck + all tests + production build
+npm test               # all tests
+npm run test:ui        # UI tests only (jsdom)
+npm run test:server    # server tests only (fake Mealie, no network)
+npm run build && npm start   # run locally on :9926 against MEALIE_URL in .env
+npm run dev:server & npm run dev:ui   # Vite dev server on :5173, proxying /api to :9926
+```
+
+Layout:
+
+| Path | Contents |
+|---|---|
+| `shared/types.ts` | API and session types shared by server and UI |
+| `server/` | Node 24 `node:http` server, no runtime dependencies. It runs TypeScript directly. |
+| `src/` | React UI: list picker, shopper, summary, session storage, Walmart links |
+| `tests/server/`, `tests/ui/` | Vitest suites |
+| `docs/ARCHITECTURE.md` | Decisions, verified Mealie API mapping, companion API contract |
+| `docs/BUILD_PLAN.md` | The original build plan |
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Phone can't load the page | Check that the phone and Mac are on the same Wi-Fi, that `docker compose ps` shows the companion healthy, and that `ipconfig getifaddr en0` still prints `192.168.1.196`. |
+| Mac IP changed | Use the new IP in the phone URL. The companion needs no config change. Mealie's own `MEALIE_BASE_URL` in the root `.env` should be updated too. |
+| "Mealie rejected the server credentials" | The `walmart-companion` token was deleted or expired. Create a new one in Mealie and update `MEALIE_API_TOKEN`, then run `docker compose up -d walmart-companion`. |
+| "Mealie offline" banner | Mealie is down or restarting. Check `docker compose ps`. Saved progress keeps working. |
+| "UI not built" | The image was built without the UI. Run `docker compose up -d --build walmart-companion`. |
+| Locked out after wrong passcodes | Wait 5 minutes, or restart the companion (the lockout is kept in memory). |
+| List missing items | The companion shows what Mealie has. Tap **Refresh from Mealie**, then **Resume with updates**. |
+
+## Known limitations
+
+- Quantities come from Mealie. The Mealie Recipes app's **Add all ingredients** adds every item as quantity `1` unless its exact-quantities setting is on, so the companion shows `Need: 1`.
+- Search phrases start from the Mealie food name. Edits apply only to the current session and are not saved back to Mealie.
+- Progress lives in one browser on one device.
+- Whether Walmart links open the Android app has not been verified on the phone yet.

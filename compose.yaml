@@ -16,3 +16,26 @@ services:
       resources:
         limits:
           memory: 1000M
+
+  walmart-companion:
+    build: ./walmart-companion
+    image: cookbook-walmart-companion:local
+    container_name: cookbook-walmart-companion
+    restart: unless-stopped
+    depends_on:
+      mealie:
+        condition: service_healthy
+    ports:
+      - "${COMPANION_BIND_HOST:-127.0.0.1}:9926:9926"
+    env_file:
+      - path: ./walmart-companion/.env
+        required: true
+    environment:
+      MEALIE_URL: "http://mealie:9000"
+      HOST: "0.0.0.0"
+      PORT: "9926"
+      TZ: "America/Denver"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
