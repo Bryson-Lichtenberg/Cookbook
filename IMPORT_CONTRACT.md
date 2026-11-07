@@ -1,4 +1,6 @@
-# Mealie recipe import contract (v1)
+# Mealie recipe import contract (v1.1)
+
+v1.1 (2026-11-07, after Pilot 01): a null quantity requires a null unit; a pinch is `1 pinch`, never teaspoon; the same-recipe unit rule applies only to convertible units. `import_recipe.py` reads `mealie_import.schema.json` from its own folder, so keep the four files together under these exact names.
 
 ChatGPT reads a cookbook page and writes **one JSON document per recipe** that validates against `mealie_import.schema.json`. Cursor runs `import_recipe.py` on those files. The importer validates each document, resolves food and unit ids against the Mealie catalog, writes the recipe, and reads it back. No model touches the data after ChatGPT writes it.
 

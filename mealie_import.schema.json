@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://cookbook.local/schemas/mealie-import-v1.json",
-  "title": "Mealie recipe import v1",
+  "title": "Mealie recipe import v1.1",
   "description": "One recipe for the local Mealie v3.30.0 importer. Field names match Mealie's recipe write model. Do not emit database ids, slugs, reference ids, or display strings. The importer resolves food and unit ids.",
   "type": "object",
   "additionalProperties": false,
