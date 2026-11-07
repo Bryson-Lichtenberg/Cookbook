@@ -62,7 +62,7 @@ Use these singular unit names. They are this server's catalog, and the importer 
 - When a book prints two measures (`5g (1 tsp)`), the unit is the **mass** measure. The other goes in `note` (`also shown as 1 tsp`).
 - A countable item with no unit (`2 eggs`) has `unit: null`, `quantity: 2`.
 - Any other unit name (`scoop`, `packet`) creates a new unit with no conversion. Use `pack` for packet or package. Use a new unit only when nothing in the table fits.
-- **Never list the same food twice in one recipe with different units.** Mealie adds those numbers without converting. If a food appears in two sections, give both lines the same unit.
+- **Never list the same food twice in one recipe with two different mass units or two different volume units** (`20 g` and `1 oz`, `1 tsp` and `1 tbsp`). Mealie adds those numbers without converting. If a food appears in two sections, give both lines the same unit. A count unit next to a measured one (`1/4 tsp salt` and `1 pinch salt`) is fine: Mealie keeps them as separate lines.
 
 ### Quantities
 
@@ -151,7 +151,7 @@ Limitations found:
 
 - **Different food names never merge.** This is why the food naming rules above matter most.
 - **Mass and volume never merge.** Hence the rule to prefer the mass unit.
-- **Same food twice in one recipe with different units is summed without conversion:** 400 g + 8 oz + 0.5 kg gave 408.5 g.
+- **Same food twice in one recipe with convertible units is summed without conversion:** 400 g + 8 oz + 0.5 kg gave 408.5 g. Units that do not convert (pinch, dash, can, no unit) stay on separate lines.
 - **Ranges reach the list with no amount** (Mealie stores 0). The range is in the note, and the shopper decides.
 - **A unit with no quantity hides the line** (Pilot 01). Cinnamon's `40-45 g` sweetener with unit gram merged into Chocolate's 20 g, and the list showed 20 grams instead of 60-65 g. With a null unit it stays its own line. This is why null quantity requires null unit.
 - **Alternate-measure notes go stale after a merge.** "also shown as ½ cup" stays on a merged 240 g line. Mealie joins notes as text and cannot recompute them.

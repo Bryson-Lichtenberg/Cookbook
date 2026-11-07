@@ -67,7 +67,7 @@
     },
     "recipeIngredient": {
       "type": "array",
-      "description": "Ingredient lines in source order. A section is Mealie's ingredient title, repeated on each line in that section. Use null when the source has no section label. Do not list the same food twice in one recipe with different units; if a food appears in two sections, use the same unit on both lines.",
+      "description": "Ingredient lines in source order. A section is Mealie's ingredient title, repeated on each line in that section. Use null when the source has no section label. Do not list the same food twice in one recipe with two different mass units or two different volume units, because Mealie adds those numbers without converting; if a food appears in two sections, use the same unit on both lines. A count unit such as pinch next to a measured unit is fine.",
       "items": { "$ref": "#/$defs/ingredient" }
     },
     "recipeInstructions": {

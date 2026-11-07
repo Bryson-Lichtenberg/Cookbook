@@ -3,7 +3,7 @@
 
 Nothing is written to Mealie. For every ingredient it reports whether the food and unit
 match an existing catalog record (and how) or would be created, whether substitutions
-would link, and shopping-list risks: same food with different units, quantity-less lines,
+would link, and shopping-list risks: same food in convertible units, quantity-less lines,
 and new foods whose names overlap existing ones.
 
 Usage: python3 imports/tools/plan_import.py imports/cookbooks/<batch>/*.json
@@ -95,8 +95,10 @@ def main() -> int:
             unit_text = f"{unit}" + ("" if not unit or matched_unit else " [NEW UNIT]")
             print(f"   {str(item.get('quantity')):>7} {unit_text or '-':<12} {food_text}" + (f"  subs: {', '.join(subs)}" if subs else "") + (f"  ⚠ {'; '.join(flags)}" if flags else ""))
         for food, seen in recipe_units.items():
-            if len(seen) > 1:
-                print(f"   ⚠ same food, different units in one recipe: {food} {sorted(seen)}")
+            for dimension in ("mass", "volume"):
+                convertible = sorted(unit for unit in seen if DIMENSION.get(unit) == dimension)
+                if len(convertible) > 1:
+                    print(f"   ⚠ same food in convertible units in one recipe (Mealie adds the raw numbers): {food} {convertible}")
     print("\n== New foods the importer would create")
     for food, labels in sorted(new_foods.items()):
         words = set(ir.normalize(food).split())
