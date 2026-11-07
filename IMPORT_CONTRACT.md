@@ -67,8 +67,9 @@ Use these singular unit names. They are this server's catalog, and the importer 
 ### Quantities
 
 - `quantity` is one number. Write fractions as decimals: `0.25`, `1.5`, `0.333`.
-- **Ranges** (`40-45g`): `quantity: null`. Keep the unit, and put the range in `note` (`40-45 g`) and `originalText`. Never pick a midpoint.
-- **Vague amounts** with a unit word (`a pinch of salt`): `quantity: 1`, unit `pinch`.
+- **Ranges** (`40-45g`): `quantity: null`, `unit: null`, and the range in `note` (`40-45 g`) and `originalText`. Never pick a midpoint.
+- **Rule: a null quantity always has a null unit.** The importer rejects anything else. A unit with no quantity merges into another recipe's measured line on the shopping list and adds nothing to it.
+- **Vague amounts** with a unit word (`a pinch of salt`): `quantity: 1`, unit `pinch`. Do not use teaspoon for a pinch.
 - **To taste / as needed** with no amount: `quantity: null`, `unit: null`, and the wording in `note`.
 - `originalText` is the ingredient line exactly as printed, on every line.
 - `optional: true` for printed optional ingredients. The importer writes `optional` into the note.
@@ -105,7 +106,7 @@ Do not output ids, slugs, `referenceId`, `display`, Mealie timestamps, or creden
 
 These steps are fixed. They depend only on the file and the current Mealie catalog.
 
-1. Validates the document: unknown fields, types, a quantity that is a range, nutrition values that are not strings, and missing required fields are all rejected.
+1. Validates the document: unknown fields, types, a quantity that is a range, a unit without a quantity, nutrition values that are not strings, and missing required fields are all rejected.
 2. **Units**: matched by normalized name, plural, abbreviation, or alias. A miss creates the unit.
 3. **Foods**: loads the whole catalog once and matches by normalized name first, then plural name or alias. A miss creates the food. Substitution foods are linked only if they exist and never created.
 4. Finds an existing recipe by name search plus `extras.importRecordId`. Otherwise it creates one (`POST /api/recipes`).
@@ -152,6 +153,8 @@ Limitations found:
 - **Mass and volume never merge.** Hence the rule to prefer the mass unit.
 - **Same food twice in one recipe with different units is summed without conversion:** 400 g + 8 oz + 0.5 kg gave 408.5 g.
 - **Ranges reach the list with no amount** (Mealie stores 0). The range is in the note, and the shopper decides.
+- **A unit with no quantity hides the line** (Pilot 01). Cinnamon's `40-45 g` sweetener with unit gram merged into Chocolate's 20 g, and the list showed 20 grams instead of 60-65 g. With a null unit it stays its own line. This is why null quantity requires null unit.
+- **Alternate-measure notes go stale after a merge.** "also shown as ½ cup" stays on a merged 240 g line. Mealie joins notes as text and cannot recompute them.
 - **Count units do not convert** (pinch vs dash stay separate).
 - **Servings-based scaling in the Mealie UI needs `recipeServings` above 0.** Vanilla has 0 because its page states no yield. Meal-plan scaling works regardless.
 - **Exact quantities.** Mealie's own web UI, meal planner, and API always add exact quantities. The third-party Mealie Recipes Android app adds every ingredient as quantity 1 unless its exact-quantities option is turned on.

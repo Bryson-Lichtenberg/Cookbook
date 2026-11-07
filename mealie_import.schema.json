@@ -172,6 +172,8 @@
     "ingredient": {
       "type": "object",
       "additionalProperties": false,
+      "if": { "required": ["quantity"], "properties": { "quantity": { "type": "number" } } },
+      "else": { "properties": { "unit": { "type": "null" } } },
       "properties": {
         "title": {
           "type": ["string", "null"],
@@ -179,10 +181,10 @@
         },
         "quantity": {
           "type": ["number", "null"],
-          "description": "One number, or null. Mealie cannot store a range. For a range, leave quantity null and put the printed range in note and originalText. Do not pick a midpoint. For a pinch, dash, or splash with no number, use 1 so Mealie will display the unit."
+          "description": "One number, or null. Mealie cannot store a range. For a range, leave quantity and unit null and put the printed range in note and originalText. Do not pick a midpoint. For a pinch, dash, or splash with no number, use 1 so Mealie will display the unit."
         },
         "unit": {
-          "description": "Null when the source gives no unit.",
+          "description": "Null when the source gives no unit, and always null when quantity is null. A unit with no quantity merges into another recipe's measured line on the shopping list and adds nothing to the total.",
           "anyOf": [{ "$ref": "#/$defs/unitRef" }, { "type": "null" }]
         },
         "food": {

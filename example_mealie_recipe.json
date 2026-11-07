@@ -32,7 +32,7 @@
     {
       "title": null,
       "quantity": null,
-      "unit": { "name": "gram", "abbreviation": "g" },
+      "unit": null,
       "food": { "name": "sweetener" },
       "note": "40-45 g; type not specified",
       "originalText": "40-45g sweetener",

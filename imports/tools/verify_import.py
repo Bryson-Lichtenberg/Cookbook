@@ -92,7 +92,12 @@ def main() -> int:
     client = ir.MealieClient("http://127.0.0.1:9925", ir.load_token(None))
     failed = 0
     for path in paths:
-        document = ir.validate(json.loads(path.read_text()))
+        try:
+            document = ir.validate(json.loads(path.read_text()))
+        except ir.ImportError as exc:
+            print(f"INVALID  {path.name}: {exc}")
+            failed += 1
+            continue
         slug = client.find_existing_slug(document["name"], document["extras"]["importRecordId"])
         if not slug:
             print(f"MISSING  {path.name}")

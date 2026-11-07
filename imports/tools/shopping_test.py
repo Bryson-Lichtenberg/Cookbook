@@ -15,6 +15,7 @@ Usage: python3 imports/tools/shopping_test.py "TEST — Pilot 01" slug [slug ...
 from __future__ import annotations
 
 import sys
+import urllib.parse
 from collections import defaultdict
 from pathlib import Path
 
@@ -68,7 +69,7 @@ def main() -> int:
     list_id = target["id"]
     existing = ir.items_of(client.call("GET", "/api/households/shopping/items", query={"page": 1, "perPage": 500, "queryFilter": f'shoppingListId="{list_id}"'}))
     if existing:
-        client.call("DELETE", "/api/households/shopping/items", query={"ids": [item["id"] for item in existing]})
+        client.call("DELETE", "/api/households/shopping/items?" + urllib.parse.urlencode([("ids", item["id"]) for item in existing]))
 
     recipes = [client.call("GET", f"/api/recipes/{slug}") for slug in slugs]
     expected: dict[tuple, dict] = defaultdict(lambda: {"amount": 0.0, "recipes": set(), "food": None, "unit": None})

@@ -192,6 +192,12 @@ def _ingredient(item: object, index: int) -> None:
         quantity = item["quantity"]
         if isinstance(quantity, bool) or not isinstance(quantity, (int, float)):
             raise ImportError(f"{label}.quantity must be one number or null, not a range.")
+    elif item.get("unit") is not None:
+        raise ImportError(
+            f"{label}.unit must be null when quantity is null, or the line merges into another recipe's measured "
+            "total on the shopping list and adds nothing. Keep a printed range in note and originalText; "
+            "use quantity 1 for a pinch, dash, or splash."
+        )
     if item.get("unit") is not None:
         _name_ref(item["unit"], f"{label}.unit", {"abbreviation"})
         abbreviation = item["unit"].get("abbreviation")
