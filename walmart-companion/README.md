@@ -93,7 +93,9 @@ Layout:
 
 | Symptom | Fix |
 |---|---|
-| Phone can't load the page | Check that the phone and Mac are on the same Wi-Fi, that `docker compose ps` shows the companion healthy, and that `ipconfig getifaddr en0` still prints `192.168.1.196`. |
+| Phone can't load the page | Type the full address including `http://`. Chrome may silently switch a bare address to `https://`, which this server does not speak. If Chrome warns "Connection is not secure", tap **Continue to site**. `docker compose logs --tail=20 walmart-companion` shows `looks like an https:// request` when that happens. Also check that the phone and Mac are on the same Wi-Fi, that `docker compose ps` shows the companion healthy, and that `ipconfig getifaddr en0` still prints `192.168.1.196`. |
+| Nothing works after a Mac restart | Docker Desktop must be running. Turn on Docker Desktop → Settings → General → **Start Docker Desktop when you sign in to your computer**. Both containers restart on their own once Docker is up. |
+| Works, then stops after the Mac is idle | The Mac went to sleep. While plugged in, turn on System Settings → Battery → Options → **Prevent automatic sleeping on power adapter when the display is off**. |
 | Mac IP changed | Use the new IP in the phone URL. The companion needs no config change. Mealie's own `MEALIE_BASE_URL` in the root `.env` should be updated too. |
 | "Mealie rejected the server credentials" | The `walmart-companion` token was deleted or expired. Create a new one in Mealie and update `MEALIE_API_TOKEN`, then run `docker compose up -d walmart-companion`. |
 | "Mealie offline" banner | Mealie is down or restarting. Check `docker compose ps`. Saved progress keeps working. |

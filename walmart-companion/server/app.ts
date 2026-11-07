@@ -165,7 +165,7 @@ export function createApp(config: AppConfig): http.Server {
     return sessionIsValid(typeof header === 'string' ? header : undefined, config.sessionSecret, now());
   }
 
-  return http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
     const started = now();
     let pathname = '/';
     try {
@@ -183,6 +183,18 @@ export function createApp(config: AppConfig): http.Server {
       else res.end();
     });
   });
+
+  // Requests that never parse as HTTP (e.g. a phone browser forcing https://) skip the request log otherwise.
+  server.on('clientError', (err: NodeJS.ErrnoException, socket) => {
+    if (err.code !== 'ECONNRESET') {
+      const hint = err.code === 'HPE_INVALID_METHOD' ? ' (looks like an https:// request; use http://)' : '';
+      log(`rejected non-HTTP request ${err.code ?? 'unknown'}${hint}`);
+    }
+    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+    else socket.destroy();
+  });
+
+  return server;
 }
 
 function matchRoute(pathname: string): KnownRoute | null {

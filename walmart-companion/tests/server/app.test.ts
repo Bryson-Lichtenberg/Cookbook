@@ -1,5 +1,6 @@
 import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import * as http from 'node:http';
+import * as net from 'node:net';
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -271,6 +272,23 @@ function itemPages(hits: Hit[], perPage: string): number[] {
 }
 
 describe('companion API', () => {
+  it('logs a hint when a client speaks TLS to the plain HTTP port', async () => {
+    await withApp({ mealieUrl: 'http://127.0.0.1:9' }, async ({ url, logs }) => {
+      const { hostname, port } = new URL(url);
+      const reply = await new Promise<string>((resolve, reject) => {
+        const socket = net.connect(Number(port), hostname, () => {
+          socket.write(Buffer.from([0x16, 0x03, 0x01, 0x02, 0x00, 0x01, 0x00, 0x01, 0xfc, 0x03, 0x03]));
+        });
+        let data = '';
+        socket.on('data', (chunk) => (data += chunk.toString('latin1')));
+        socket.on('end', () => resolve(data));
+        socket.on('error', reject);
+      });
+      expect(reply.startsWith('HTTP/1.1 400')).toBe(true);
+      expect(logs.some((line) => line.includes('rejected non-HTTP request') && line.includes('https://'))).toBe(true);
+    });
+  });
+
   it('serves health and session without auth, and logs the path without the query', async () => {
     await withApp({ mealieUrl: 'http://127.0.0.1:9' }, async ({ url, logs }) => {
       const health = await fetch(`${url}/api/health?token=${TOKEN}`);
