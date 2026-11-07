@@ -2,7 +2,9 @@ import type { ShoppingListSummary } from '../../shared/types.ts';
 import type { BrowserSession } from '../lib/shoppingSession.ts';
 import { sessionCounts } from '../lib/shoppingSession.ts';
 import { formatClockTime, formatRelativeTime } from '../lib/time.ts';
+import { NavModeField } from '../components/NavModeField.tsx';
 import { PasscodeForm } from '../components/PasscodeForm.tsx';
+import type { NavMode } from '../lib/walmartNav.ts';
 
 type ListPickerPageProps = {
   showLogin: boolean;
@@ -17,6 +19,8 @@ type ListPickerPageProps = {
   onOpenList: (list: ShoppingListSummary) => void;
   onDemo: () => void;
   onResume: () => void;
+  navMode: NavMode;
+  onNavMode: (mode: NavMode) => void;
 };
 
 export function ListPickerPage({
@@ -32,6 +36,8 @@ export function ListPickerPage({
   onOpenList,
   onDemo,
   onResume,
+  navMode,
+  onNavMode,
 }: ListPickerPageProps) {
   const counts = resume ? sessionCounts(resume) : null;
   const resumeLabel = resume && counts
@@ -76,6 +82,7 @@ export function ListPickerPage({
           </span>
         </button>
       ) : null}
+      <NavModeField mode={navMode} onChange={onNavMode} />
       {showLogout ? (
         <button type="button" className="btn btn-quiet" onClick={onLogout} disabled={busy !== null}>
           Log out

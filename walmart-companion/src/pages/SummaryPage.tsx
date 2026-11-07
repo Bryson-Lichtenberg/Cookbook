@@ -1,17 +1,38 @@
 import { useState } from 'react';
+import { WalmartLink } from '../components/WalmartLink.tsx';
 import { sessionCounts, type BrowserSession } from '../lib/shoppingSession.ts';
 import { WALMART_CART_URL } from '../lib/walmartLinks.ts';
+import { isAndroid, WALMART_APP_INTENT_URL, type NavMode } from '../lib/walmartNav.ts';
 
 type SummaryPageProps = {
   session: BrowserSession;
+  navMode: NavMode;
   onReview: () => void;
   onFinishPending: () => void;
   onNewSession: () => void;
   onBackToLists: () => void;
 };
 
+function FinishShopping({ mode }: { mode: NavMode }) {
+  return (
+    <section className="stack finish-shopping">
+      <h2>Finish shopping</h2>
+      <WalmartLink className="btn btn-search" href={WALMART_CART_URL} mode={mode}>
+        Open Walmart cart
+      </WalmartLink>
+      {isAndroid() ? (
+        <>
+          <a className="btn btn-ghost" href={WALMART_APP_INTENT_URL}>Open Walmart app</a>
+          <p className="nav-hint">Opens the Walmart app to add extras and schedule pickup or delivery.</p>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 export function SummaryPage({
   session,
+  navMode,
   onReview,
   onFinishPending,
   onNewSession,
@@ -19,9 +40,11 @@ export function SummaryPage({
 }: SummaryPageProps) {
   const [confirming, setConfirming] = useState(false);
   const counts = sessionCounts(session);
+  const finished = counts.pending === 0;
 
   return (
     <div className="stack">
+      {finished ? <FinishShopping mode={navMode} /> : null}
       <h2>{session.listName}</h2>
       <dl className="counts">
         <div>
@@ -43,6 +66,7 @@ export function SummaryPage({
           </div>
         ) : null}
       </dl>
+      {finished ? null : <FinishShopping mode={navMode} />}
       {session.removedItems.length > 0 ? (
         <section className="card">
           <h3>Removed from Mealie</h3>
@@ -62,9 +86,6 @@ export function SummaryPage({
       <button type="button" className="btn btn-ghost" onClick={onFinishPending} disabled={counts.pending === 0}>
         Finish pending
       </button>
-      <a className="btn btn-search" href={WALMART_CART_URL} target="_blank" rel="noopener noreferrer">
-        Open Walmart cart
-      </a>
       {confirming ? (
         <div className="confirm stack">
           <p>

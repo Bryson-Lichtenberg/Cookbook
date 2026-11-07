@@ -5,6 +5,7 @@ import { App } from '../../src/App.tsx';
 import { createSession, type BrowserSession } from '../../src/lib/shoppingSession.ts';
 import { loadSession, saveSession, sessionStorageKey } from '../../src/lib/storage.ts';
 import { walmartSearchUrl } from '../../src/lib/walmartLinks.ts';
+import { WALMART_APP_INTENT_URL, WALMART_TAB_NAME } from '../../src/lib/walmartNav.ts';
 
 const PASSCODE = 'pane-42-lantern';
 
@@ -109,12 +110,19 @@ describe('App', () => {
     expect(screen.getByText('Item 4 of 5')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'jalapeño peppers' })).toBeInTheDocument();
 
+    const open = vi.spyOn(window, 'open').mockImplementation(() => ({ focus() {} }) as Window);
     const link = screen.getByRole('link', { name: 'Search Walmart' });
     expect(link).toHaveAttribute('href', 'https://www.walmart.com/search?q=jalape%C3%B1o+peppers');
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAttribute('target', WALMART_TAB_NAME);
+    expect(link).not.toHaveAttribute('rel');
     link.addEventListener('click', (event) => event.preventDefault());
     await user.click(link);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]).toEqual([
+      'https://www.walmart.com/search?q=jalape%C3%B1o+peppers',
+      WALMART_TAB_NAME,
+    ]);
+    expect(open.mock.calls[0]).toHaveLength(2);
 
     expect(screen.getByRole('link', { name: 'Search again' })).toBeInTheDocument();
     expect(screen.getByText('Pending')).toBeInTheDocument();
@@ -127,8 +135,8 @@ describe('App', () => {
     expect(countValue('Pending')).toBe('3');
     const cart = screen.getByRole('link', { name: 'Open Walmart cart' });
     expect(cart).toHaveAttribute('href', 'https://www.walmart.com/cart');
-    expect(cart).toHaveAttribute('target', '_blank');
-    expect(cart).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(cart).toHaveAttribute('target', WALMART_TAB_NAME);
+    expect(cart).not.toHaveAttribute('rel');
     expect(screen.getByText(/cannot see your Walmart cart/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'New session' }));
@@ -391,5 +399,126 @@ describe('App API flows', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('That passcode is not correct.');
     expect(screen.getByLabelText('Passcode')).toBeInTheDocument();
     assertStorageHasNoSecrets('wrong-pass');
+  });
+
+  it('reuses one Walmart tab by default and keeps the choice after remounting', async () => {
+    const user = userEvent.setup({ delay: null });
+    const open = vi.spyOn(window, 'open').mockImplementation(() => ({ focus() {} }) as Window);
+    const { unmount } = render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
+    const search = screen.getByRole('link', { name: 'Search Walmart' });
+    const searchUrl = walmartSearchUrl('boneless skinless chicken breast');
+    expect(screen.getByLabelText('Walmart opens in')).toHaveValue('reuse-tab');
+    expect(search).toHaveAttribute('href', searchUrl);
+    expect(search).toHaveAttribute('target', WALMART_TAB_NAME);
+    expect(search).not.toHaveAttribute('rel');
+    expect(screen.getByRole('link', { name: 'Open Walmart cart' })).toHaveAttribute('target', WALMART_TAB_NAME);
+    expect(screen.getByText(/Switch back here with the tabs button/)).toBeInTheDocument();
+
+    search.addEventListener('click', (event) => event.preventDefault());
+    await user.click(search);
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]).toEqual([searchUrl, WALMART_TAB_NAME]);
+    expect(open.mock.calls[0]).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'Search again' })).toBeInTheDocument();
+    expect(screen.getByText('Pending')).toBeInTheDocument();
+    expect(screen.getByText('Item 1 of 5')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'boneless skinless chicken breast' })).toBeInTheDocument();
+    expect(loadSession('demo')?.statuses['demo-chicken']?.status).toBe('pending');
+    expect(loadSession('demo')?.activeItemId).toBe('demo-chicken');
+
+    await user.selectOptions(screen.getByLabelText('Walmart opens in'), 'new-tab');
+    expect(screen.getByText('Each search opens a new tab.')).toBeInTheDocument();
+    const blank = screen.getByRole('link', { name: 'Search again' });
+    expect(blank).toHaveAttribute('target', '_blank');
+    expect(blank).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByRole('link', { name: 'Open Walmart cart' })).toHaveAttribute('rel', 'noopener noreferrer');
+
+    unmount();
+    render(<App />);
+    const restored = screen.getByRole('link', { name: 'Search again' });
+    expect(screen.getByLabelText('Walmart opens in')).toHaveValue('new-tab');
+    expect(restored).toHaveAttribute('target', '_blank');
+    expect(restored).toHaveAttribute('rel', 'noopener noreferrer');
+    open.mockClear();
+    restored.addEventListener('click', (event) => event.preventDefault());
+    await user.click(restored);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('saves the search before a same-tab navigation', async () => {
+    const user = userEvent.setup({ delay: null });
+    const open = vi.spyOn(window, 'open').mockImplementation(() => ({ focus() {} }) as Window);
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
+    await user.selectOptions(screen.getByLabelText('Walmart opens in'), 'same-tab');
+
+    const search = screen.getByRole('link', { name: 'Search Walmart' });
+    expect(search).not.toHaveAttribute('target');
+    expect(search).not.toHaveAttribute('rel');
+    expect(screen.getByText(/press Back until you return/)).toBeInTheDocument();
+    expect(loadSession('demo')?.statuses['demo-chicken']?.lastSearchedAt).toBeUndefined();
+
+    search.addEventListener('click', (event) => event.preventDefault());
+    await user.click(search);
+
+    expect(open).not.toHaveBeenCalled();
+    const saved = loadSession('demo');
+    expect(saved?.statuses['demo-chicken']?.lastSearchedAt).toEqual(expect.any(String));
+    expect(saved?.statuses['demo-chicken']?.status).toBe('pending');
+    expect(saved?.activeItemId).toBe('demo-chicken');
+    expect(screen.getByText('Item 1 of 5')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Walmart cart' })).not.toHaveAttribute('target');
+  });
+
+  it('offers the Walmart app only on Android and follows the cart mode', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { unmount } = render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
+    await user.click(screen.getByRole('button', { name: 'View summary' }));
+
+    expect(screen.queryByRole('link', { name: 'Open Walmart app' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Walmart cart' })).toHaveAttribute('target', WALMART_TAB_NAME);
+    const before = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(before.indexOf('Finish shopping')).toBeGreaterThan(before.indexOf('Demo: 5 ingredients'));
+
+    unmount();
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; SM-S918B)');
+    render(<App />);
+    const appLink = screen.getByRole('link', { name: 'Open Walmart app' });
+    expect(appLink).toHaveAttribute('href', WALMART_APP_INTENT_URL);
+    expect(appLink).not.toHaveAttribute('target');
+    expect(screen.getByText('Opens the Walmart app to add extras and schedule pickup or delivery.')).toBeInTheDocument();
+  });
+
+  it('restores the saved item when the page returns from the back-forward cache', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Demo: 5 ingredients' }));
+    await user.click(screen.getByRole('button', { name: 'Got it' }));
+    expect(screen.getByRole('heading', { level: 2, name: '2% milk' })).toBeInTheDocument();
+
+    const stored = loadSession('demo');
+    if (!stored) throw new Error('missing session');
+    stored.activeItemId = 'demo-jalapeno';
+    stored.view = 'shop';
+    saveSession(stored);
+
+    const ignored = new Event('pageshow');
+    Object.defineProperty(ignored, 'persisted', { value: false });
+    window.dispatchEvent(ignored);
+    expect(screen.getByRole('heading', { level: 2, name: '2% milk' })).toBeInTheDocument();
+
+    const restored = new Event('pageshow');
+    Object.defineProperty(restored, 'persisted', { value: true });
+    window.dispatchEvent(restored);
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'jalapeño peppers' })).toBeInTheDocument();
+    expect(screen.getByText('Item 4 of 5')).toBeInTheDocument();
+    expect(screen.getByText('Pending')).toBeInTheDocument();
+    expect(loadSession('demo')?.statuses['demo-jalapeno']?.status).toBe('pending');
+    expect(loadSession('demo')?.activeItemId).toBe('demo-jalapeno');
   });
 });

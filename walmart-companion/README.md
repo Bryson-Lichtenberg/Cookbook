@@ -39,11 +39,13 @@ To change it, edit that line and run `docker compose up -d walmart-companion`. S
 2. On the phone, open the companion, sign in, and tap the list.
 3. For each item: check or edit the **Search phrase**, tap **Search Walmart**, pick a product in Walmart, add it to the cart, then switch back and tap **Got it**. Tap **Skip** to come back to it later.
 4. **View all items** jumps to any item. **Back** goes to the previous item.
-5. When nothing is pending, the summary shows Got it / Skipped / Pending counts, **Review skipped**, and **Open Walmart cart** for checkout.
+5. When nothing is pending, the summary leads with **Finish shopping**: **Open Walmart cart**, and on Android **Open Walmart app** to add extras and schedule pickup or delivery. It also shows Got it / Skipped / Pending counts and **Review skipped**.
+
+To pick up an interrupted trip, open the companion again. It returns to the item you were on, or offers **Resume** on the list screen.
 
 **Got it is your own confirmation.** The companion cannot see your Walmart cart and never claims to.
 
-Progress is saved in the phone browser after every tap. Leaving the page, switching apps, refreshing, or closing Chrome does not lose it. Clearing Chrome's site data does. Progress does not sync between devices.
+Progress is saved in the phone browser after every tap. Leaving the page, switching apps, refreshing, or closing the browser does not lose it. Clearing the browser's site data does. Progress does not sync between devices.
 
 Reopening a list you already started asks whether to **Resume with updates** (keeps your progress, adds new Mealie items as pending, and lists removed or changed items) or **Start fresh**. If Mealie is down, the companion keeps working from the saved copy and shows a "Mealie offline" banner.
 
@@ -51,9 +53,21 @@ The companion never changes Mealie. Checked items in Mealie stay as they are, an
 
 ## Walmart links
 
-Search opens `https://www.walmart.com/search?q=<your phrase>` in a new tab. The phrase is URL-encoded. Android decides whether that link opens the Walmart app or stays in Chrome. Both work. The cart button opens `https://www.walmart.com/cart`.
+**Samsung Internet is the supported browser.** Chrome cannot reach the Mac while the phone's Victory Shield VPN is on; Samsung Internet can. Walmart opens in the same browser, so your Walmart sign-in and cart carry over, and the cart also shows up in the Walmart Android app.
 
-On plain `http://` LAN pages Chrome usually blocks the clipboard API, so **Copy search** falls back to an older copy method. If it says "Copy failed", long-press the search box and copy manually.
+Search opens `https://www.walmart.com/search?q=<your phrase>` (URL-encoded). **Open Walmart cart** opens `https://www.walmart.com/cart`. The **Walmart opens in** setting (on the list screen and under each item) controls where they open. The choice is saved on the phone.
+
+| Mode | Behavior |
+|---|---|
+| **One Walmart tab (reused)** (default) | The first search opens a Walmart tab named `walmart-companion-walmart`. Later searches and the cart load in that same tab. Switch back to the companion with the tabs button. If the browser refuses to reuse it, you get a new tab per search, the old behavior. |
+| **This tab (press Back to return)** | Walmart replaces the companion in the current tab. Press Back until the companion returns; it reopens on the same item. |
+| **New tab each time** | The original behavior. |
+
+Reuse needs the Walmart tab to keep its link to the companion tab, so that mode opens Walmart without `noopener`. In theory Walmart's page could redirect the companion tab. The companion holds no secrets in the page, and your referrer is still hidden.
+
+**Open Walmart app** (Android only) uses a standard Android `intent:` link to launch the Walmart app (`com.walmart.android`). If the app isn't installed, it opens walmart.com/cart instead.
+
+On plain `http://` LAN pages the browser usually blocks the clipboard API, so **Copy search** falls back to an older copy method. If it says "Copy failed", long-press the search box and copy manually.
 
 The companion does not call Walmart APIs, scrape Walmart, embed Walmart pages, or automate the cart or checkout.
 
@@ -93,7 +107,7 @@ Layout:
 
 | Symptom | Fix |
 |---|---|
-| Phone can't load the page | Type the full address including `http://`. Chrome may silently switch a bare address to `https://`, which this server does not speak. If Chrome warns "Connection is not secure", tap **Continue to site**. `docker compose logs --tail=20 walmart-companion` shows `looks like an https:// request` when that happens. Also check that the phone and Mac are on the same Wi-Fi, that `docker compose ps` shows the companion healthy, and that `ipconfig getifaddr en0` still prints `192.168.1.196`. |
+| Phone can't load the page | Use Samsung Internet. A phone VPN (key icon in the status bar) blocks Chrome from reaching the Mac; Chrome shows `ERR_TOO_MANY_RETRIES`. Type the full address including `http://`. Chrome may silently switch a bare address to `https://`, which this server does not speak. If Chrome warns "Connection is not secure", tap **Continue to site**. `docker compose logs --tail=20 walmart-companion` shows `looks like an https:// request` when that happens. Also check that the phone and Mac are on the same Wi-Fi, that `docker compose ps` shows the companion healthy, and that `ipconfig getifaddr en0` still prints `192.168.1.196`. |
 | Nothing works after a Mac restart | Docker Desktop must be running. Turn on Docker Desktop → Settings → General → **Start Docker Desktop when you sign in to your computer**. Both containers restart on their own once Docker is up. |
 | Works, then stops after the Mac is idle | The Mac went to sleep. While plugged in, turn on System Settings → Battery → Options → **Prevent automatic sleeping on power adapter when the display is off**. |
 | Mac IP changed | Use the new IP in the phone URL. The companion needs no config change. Mealie's own `MEALIE_BASE_URL` in the root `.env` should be updated too. |

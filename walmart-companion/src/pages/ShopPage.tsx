@@ -12,9 +12,12 @@ import {
   wasSearched,
   type BrowserSession,
 } from '../lib/shoppingSession.ts';
-import { walmartSearchUrl } from '../lib/walmartLinks.ts';
+import { WALMART_CART_URL, walmartSearchUrl } from '../lib/walmartLinks.ts';
+import type { NavMode } from '../lib/walmartNav.ts';
 import { ItemOverview } from '../components/ItemOverview.tsx';
+import { NavModeField } from '../components/NavModeField.tsx';
 import { ProgressBar } from '../components/ProgressBar.tsx';
+import { WalmartLink } from '../components/WalmartLink.tsx';
 
 type ShopPageProps = {
   session: BrowserSession;
@@ -31,6 +34,8 @@ type ShopPageProps = {
   onRefresh: () => void;
   onCloseOverview: () => void;
   onOpenOverview: () => void;
+  navMode: NavMode;
+  onNavMode: (mode: NavMode) => void;
 };
 
 export function ShopPage({
@@ -48,6 +53,8 @@ export function ShopPage({
   onRefresh,
   onCloseOverview,
   onOpenOverview,
+  navMode,
+  onNavMode,
 }: ShopPageProps) {
   const item = activeItem(session);
   if (!item) return <p>This list has no items.</p>;
@@ -69,6 +76,8 @@ export function ShopPage({
       onRefresh={onRefresh}
       onCloseOverview={onCloseOverview}
       onOpenOverview={onOpenOverview}
+      navMode={navMode}
+      onNavMode={onNavMode}
     />
   );
 }
@@ -91,6 +100,8 @@ function ShopItem({
   onRefresh,
   onCloseOverview,
   onOpenOverview,
+  navMode,
+  onNavMode,
 }: ShopItemProps) {
   const [copyNote, setCopyNote] = useState<string | null>(null);
   const phrase = searchPhrase(session, item);
@@ -132,15 +143,14 @@ function ShopItem({
           />
         </div>
         <div className="search-row">
-          <a
+          <WalmartLink
             className="btn btn-search"
             href={walmartSearchUrl(phrase.trim() || item.name)}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => onSearch(item.id)}
+            mode={navMode}
+            onOpen={() => onSearch(item.id)}
           >
             {searched ? 'Search again' : 'Search Walmart'}
-          </a>
+          </WalmartLink>
           <button type="button" className="btn btn-ghost btn-copy" onClick={() => void onCopy()}>
             Copy search
           </button>
@@ -178,7 +188,11 @@ function ShopItem({
               Refresh from Mealie
             </button>
           ) : null}
+          <WalmartLink className="btn btn-ghost btn-compact" href={WALMART_CART_URL} mode={navMode}>
+            Open Walmart cart
+          </WalmartLink>
         </div>
+        <NavModeField mode={navMode} onChange={onNavMode} />
         {busy ? <p role="status">Loading list…</p> : null}
       </div>
       {overview ? null : (

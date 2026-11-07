@@ -30,6 +30,7 @@ import {
   type SessionSource,
 } from './lib/shoppingSession.ts';
 import { loadLastSession, loadSession, saveSession } from './lib/storage.ts';
+import { loadNavMode, saveNavMode, type NavMode } from './lib/walmartNav.ts';
 import { formatClockTime } from './lib/time.ts';
 import { ListPickerPage } from './pages/ListPickerPage.tsx';
 import { MergePage } from './pages/MergePage.tsx';
@@ -78,6 +79,7 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [overview, setOverview] = useState(false);
+  const [navMode, setNavMode] = useState<NavMode>(() => loadNavMode());
 
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -106,9 +108,21 @@ export function App() {
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', persist);
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      const restored = loadLastSession();
+      sessionRef.current = restored;
+      setSession(restored);
+      const next = screenFor(restored);
+      phaseRef.current = next;
+      setOverview(false);
+      setPhase(next);
+    };
+    window.addEventListener('pageshow', onPageShow);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', persist);
+      window.removeEventListener('pageshow', onPageShow);
     };
   }, []);
 
@@ -398,6 +412,11 @@ export function App() {
     move(next.items.length === 0 ? { kind: 'summary' } : { kind: 'shop' });
   }
 
+  function onNavMode(mode: NavMode) {
+    setNavMode(mode);
+    saveNavMode(mode);
+  }
+
   function onBackToLists() {
     const current = sessionRef.current;
     if (!current) {
@@ -436,10 +455,13 @@ export function App() {
         onRefresh={() => void onRefresh()}
         onOpenOverview={() => setOverview(true)}
         onCloseOverview={() => setOverview(false)}
+        navMode={navMode}
+        onNavMode={onNavMode}
       />
     ) : (
       <SummaryPage
         session={session}
+        navMode={navMode}
         onReview={onReview}
         onFinishPending={onFinishPending}
         onNewSession={onNewSession}
@@ -461,6 +483,8 @@ export function App() {
         onOpenList={(list) => void onOpenList(list)}
         onDemo={onDemo}
         onResume={onResume}
+        navMode={navMode}
+        onNavMode={onNavMode}
       />
     );
   }
