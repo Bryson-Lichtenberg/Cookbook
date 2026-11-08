@@ -12,7 +12,11 @@
     "stevia sweetener": "form not stated; granulated and brown stevia are different products",
     "bone broth": "generic; beef and chicken bone broth are different products",
     "chipotle sauce": "not chipotle adobo sauce",
-    "fruit": "generic"
+    "fruit": "generic",
+    "fat-free cheese": "generic in the source; fat-free cottage cheese is a specific product",
+    "reduced-fat cheese": "generic in the source; not cream cheese",
+    "instant rice": "may be white or brown; instant white rice is specific",
+    "beef flour": "may differ from beef and organ flour; Work to confirm the product"
   },
   "approved_units": {},
   "aliases_added": {
@@ -30,6 +34,7 @@
     "pepper jack": "pepper jack cheese",
     "granulated stevia": "granulated stevia sweetener",
     "fine salt": "salt",
-    "fresh parsley": "parsley"
+    "fresh parsley": "parsley",
+    "white vinegar": "distilled white vinegar"
   }
 }
