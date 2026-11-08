@@ -175,8 +175,7 @@ class FakeDrive:
         return out
 
 
-def slugify(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+slugify = ir.mealie_slug
 
 
 class FakeMealie:
@@ -236,14 +235,16 @@ class FakeMealie:
             return None
         if path == "/api/recipes":
             if method == "POST":
-                base = slugify(payload["name"])
-                slug, n = base, 0
-                while slug in self.recipes:
+                name, n = payload["name"], 0
+                while slugify(name) in self.recipes:
                     n += 1
-                    slug = f"{base}-{n}"
+                    name = f"{payload['name']} ({n})"
+                slug = slugify(name)
                 self.recipes[slug] = {
-                    "id": str(uuid.uuid4()), "slug": slug, "name": payload["name"], "recipeIngredient": [],
-                    "recipeInstructions": [], "extras": {}, "settings": {"public": False, "showNutrition": False},
+                    "id": str(uuid.uuid4()), "slug": slug, "name": name,
+                    "recipeIngredient": [{"quantity": 0.0, "unit": None, "food": None, "note": "1 Cup Flour", "display": "1 Cup Flour"}],
+                    "recipeInstructions": [{"title": "", "text": "Recipe steps as well as other fields in the recipe page support markdown syntax."}],
+                    "extras": {}, "settings": {"public": False, "showNutrition": False},
                     "notes": [], "tags": [], "tools": [], "recipeCategory": [],
                 }
                 return slug
@@ -255,13 +256,16 @@ class FakeMealie:
             if slug not in self.recipes:
                 raise ir.ImportError(f"{method} {path} -> HTTP 404: not found")
             if method == "PUT":
+                new_slug = slugify(payload["name"])
+                if new_slug != slug and new_slug in self.recipes:
+                    raise ir.ImportError(f'{method} {path} -> HTTP 400: {{"detail":{{"message":"Recipe already exists"}}}}')
                 stored = copy.deepcopy(payload)
                 for ing in stored.get("recipeIngredient") or []:
                     if ing.get("quantity") is not None:
                         ing["quantity"] = round(float(ing["quantity"]), 3)
-                stored["id"], stored["slug"] = self.recipes[slug]["id"], slug
-                self.recipes[slug] = stored
-                return None
+                stored["id"], stored["slug"] = self.recipes.pop(slug)["id"], new_slug
+                self.recipes[new_slug] = stored
+                return copy.deepcopy(stored)
             return copy.deepcopy(self.recipes[slug])
         raise ir.ImportError(f"{method} {path} -> HTTP 404: fake route missing")
 

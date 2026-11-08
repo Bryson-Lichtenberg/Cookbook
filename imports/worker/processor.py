@@ -108,6 +108,19 @@ def is_transient(exc: BaseException) -> bool:
     return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, socket.timeout))
 
 
+def is_placeholder(recipe: dict) -> bool:
+    """True when the recipe holds only what Mealie's create endpoint fills in: at most one
+    ingredient with no food (the "1 Cup Flour" sample) and at most one sample step."""
+    ingredients = recipe.get("recipeIngredient") or []
+    steps = recipe.get("recipeInstructions") or []
+    return (
+        len(ingredients) <= 1
+        and all(not i.get("food") and (i.get("note") or "").strip() in ("", "1 Cup Flour") for i in ingredients)
+        and len(steps) <= 1
+        and all((s.get("text") or "").startswith("Recipe steps as well as other fields") or not (s.get("text") or "").strip() for s in steps)
+    )
+
+
 def short(items: list[str], limit: int = 6) -> str:
     shown = ", ".join(items[:limit])
     return shown + (f" (+{len(items) - limit} more)" if len(items) > limit else "")
@@ -475,6 +488,16 @@ class Processor:
             )
             return Outcome(item.candidate, t.REVIEW, text, sha=item.sha, claimed=True, claim=item.claim)
 
+        clash = self.name_clash(document, job)
+        if clash:
+            text = (
+                f"name '{document['name'].strip()}' is already used by Mealie recipe '{clash}' from another source, "
+                "and Mealie needs unique names. Fix the JSON with a distinct name (for example add the book or variant), "
+                "then set Ready for import."
+            )
+            self.state.save_job(rid, status="review", sha256=item.sha, import_record_id=record_id, review_kind="qa", catalog_fp=None, detail=text)
+            return Outcome(item.candidate, t.REVIEW, text, sha=item.sha, claimed=True, claim=item.claim)
+
         if self.dry_run:
             extra = f"; new foods: {short(plan.new_foods)}" if plan.new_foods else ""
             return Outcome(item.candidate, "Would import", f"checks passed{extra}", sha=item.sha, claimed=True, claim=item.claim)
@@ -572,21 +595,28 @@ class Processor:
                 return orphan, True
         return None, False
 
+    def name_clash(self, document: dict, job: dict) -> str | None:
+        """Slug of a different recipe that already owns this name; Mealie rejects the update otherwise.
+        A placeholder left by this recipe's own interrupted run is adopted later, so it is not a clash."""
+        recipe = self.get_recipe(ir.mealie_slug(document["name"]))
+        if not recipe or (recipe.get("extras") or {}).get("importRecordId") == document["extras"]["importRecordId"]:
+            return None
+        if job.get("status") in ("importing", "retry") and not (recipe.get("extras") or {}).get("importRecordId") and is_placeholder(recipe):
+            return None
+        return recipe["slug"]
+
     def find_orphan(self, name: str) -> str | None:
-        """A recipe created by the importer's first POST whose update never ran: same name,
-        no importRecordId, no ingredients, no steps."""
+        """A recipe created by the importer's first POST whose update never ran: the same name
+        (Mealie appends " (1)" when the name is taken), no importRecordId, and nothing but
+        Mealie's placeholder ingredient and step."""
         page = self.client.call("GET", "/api/recipes", query={"search": name, "page": 1, "perPage": 50})
+        pattern = re.compile(rf"{re.escape(name.strip())}( \(\d+\))?")
         found = []
         for summary in ir.items_of(page):
-            if (summary.get("name") or "").strip() != name.strip():
+            if not pattern.fullmatch((summary.get("name") or "").strip()):
                 continue
             recipe = self.get_recipe(summary["slug"])
-            if (
-                recipe
-                and not (recipe.get("extras") or {}).get("importRecordId")
-                and not recipe.get("recipeIngredient")
-                and not recipe.get("recipeInstructions")
-            ):
+            if recipe and not (recipe.get("extras") or {}).get("importRecordId") and is_placeholder(recipe):
                 found.append(summary["slug"])
         return found[0] if len(found) == 1 else None
 

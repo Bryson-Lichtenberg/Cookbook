@@ -54,6 +54,13 @@ def normalize(value: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def mealie_slug(name: str) -> str:
+    """The slug Mealie derives from a recipe name (python-slugify defaults)."""
+    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    text = re.sub(r"'+", "", text.lower())
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+
+
 def load_token(explicit: str | None) -> str:
     if explicit:
         return explicit.strip()
@@ -496,7 +503,9 @@ def upsert(client: MealieClient, document: dict, existing_slug: str | None = Non
             "settings": settings,
         }
     )
-    client.call("PUT", f"/api/recipes/{urllib.parse.quote(slug)}", current)
+    updated = client.call("PUT", f"/api/recipes/{urllib.parse.quote(slug)}", current)
+    if isinstance(updated, dict) and isinstance(updated.get("slug"), str) and updated["slug"]:
+        slug = updated["slug"]  # Mealie re-derives the slug from the name on update
     verified = client.call("GET", f"/api/recipes/{urllib.parse.quote(slug)}")
     if not isinstance(verified, dict):
         raise ImportError("Verification GET did not return a recipe.")

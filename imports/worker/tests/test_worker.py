@@ -330,7 +330,7 @@ class RestartTests(WorkerTestCase):
 
     def test_republished_json_updates_the_same_recipe(self):
         self.run_cycle(only={"B03-001"})
-        slug = self.row("B03-001").get(t.SLUG)
+        recipe_id = self.row("B03-001").get(t.MEALIE_ID)
         changed = json.loads(json.dumps(GOOD["B03-001"]))
         changed["name"] = "Chicken Rice Bowl"  # renamed: the name search alone would miss the old recipe
         changed["recipeIngredient"][0]["quantity"] = 250
@@ -341,8 +341,29 @@ class RestartTests(WorkerTestCase):
         self.assertEqual(self.row("B03-001").status, t.IMPORTED)
         recipes = self.mealie.by_record(changed["extras"]["importRecordId"])
         self.assertEqual(len(recipes), 1)
-        self.assertEqual(recipes[0]["slug"], slug)
+        self.assertEqual(recipes[0]["id"], recipe_id)
+        self.assertEqual(self.row("B03-001").get(t.SLUG), "chicken-rice-bowl")
         self.assertEqual(recipes[0]["recipeIngredient"][0]["quantity"], 250)
+
+    def test_name_taken_by_another_recipe_goes_to_review_before_any_write(self):
+        self.run_cycle(only={"B03-001"})
+        twin = json.loads(json.dumps(GOOD["B03-002"]))
+        twin["name"] = GOOD["B03-001"]["name"]
+        self.publish("B03-002", twin)
+        self.write_manifest()
+        before = set(self.mealie.recipes)
+        self.run_cycle(only={"B03-002"})
+        row = self.row("B03-002")
+        self.assertEqual(row.status, t.REVIEW)
+        self.assertIn("distinct name", row.get(t.DETAIL))
+        self.assertEqual(set(self.mealie.recipes), before)
+        renamed = dict(twin, name=f"{twin['name']} (Slow Cooker)")
+        self.publish("B03-002", renamed)
+        self.write_manifest()
+        self.set_status("B03-002", t.READY)
+        self.run_cycle(only={"B03-002"})
+        self.assertEqual(self.row("B03-002").status, t.IMPORTED)
+        self.assertEqual(len(self.mealie.recipes), len(before) + 1)
 
 
 class ClaimTests(WorkerTestCase):
