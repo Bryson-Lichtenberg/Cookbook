@@ -1,0 +1,5 @@
+PyMuPDF==1.26.5
+numpy==2.0.2
+scipy==1.13.1
+pillow==11.3.0
+requests==2.32.3
