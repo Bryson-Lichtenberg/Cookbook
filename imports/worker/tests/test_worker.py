@@ -215,6 +215,20 @@ class QueueTests(WorkerTestCase):
         self.assertEqual(self.row("B03-004").status, "")
         self.assertEqual(self.mealie.by_record(GOOD["B03-004"]["extras"]["importRecordId"]), [])
 
+    def test_batch_04_ready_row_imports_once_without_a_manifest(self):
+        self.drive.add_folder("fold04", "Batch_04", "conv")
+        self.drive.put(FILE_IDS["B03-004"], "B03-004.json", as_bytes(GOOD["B03-004"]), "fold04")
+        tracker = t.Tracker(self.sheets, "Recipe Inventory", "Import Log")
+        row = next(r for r in tracker.load() if r.recipe_id == "B03-004")
+        tracker.write({(row.number, t.BATCH): "Batch 04"})
+        self.run_cycle()
+        self.assertEqual(self.row("B03-004").status, "")
+        self.set_status("B03-004", t.READY)
+        self.run_cycle()
+        self.run_cycle()
+        self.assertEqual(self.row("B03-004").status, t.IMPORTED)
+        self.assertEqual(len(self.mealie.by_record(GOOD["B03-004"]["extras"]["importRecordId"])), 1)
+
     def test_invalid_recipe_is_isolated_and_others_import(self):
         broken = json.loads(json.dumps(GOOD["B03-002"]))
         broken["recipeIngredient"][0]["quantity"] = None  # unit without quantity breaks contract v1.1
