@@ -462,6 +462,22 @@ class CatalogTests(WorkerTestCase):
         imported = self.mealie.by_record("test-book-2026-p005-greek-salad")[0]
         self.assertEqual(imported["recipeIngredient"][0]["food"]["name"], "feta cheese")
 
+    def test_recheck_rewrites_detail_when_the_remaining_question_changes(self):
+        both = recipe("test-book-2026-p007-salad", "Salad", [ingredient(50, "gram", "feta"), ingredient(1, "teaspoon", "ground cumin")])
+        self.publish("B03-001", both)
+        self.write_manifest()
+        self.run_cycle(only={"B03-001"})
+        self.assertIn("'feta'", self.row("B03-001").get(t.DETAIL))
+        self.mealie.add_alias("feta cheese", "feta")
+        self.run_cycle(only={"B03-001"})
+        row = self.row("B03-001")
+        self.assertEqual(row.status, t.REVIEW)
+        self.assertNotIn("'feta'", row.get(t.DETAIL))
+        self.assertIn("'ground cumin'", row.get(t.DETAIL))
+        writes = len(self.sheets.writes)
+        self.run_cycle(only={"B03-001"})
+        self.assertEqual(len(self.sheets.writes), writes)
+
     def test_resolved_review_is_not_starved_by_new_work(self):
         feta = recipe("test-book-2026-p005-greek-salad", "Greek Salad", [ingredient(50, "gram", "feta")])
         self.publish("B03-001", feta)

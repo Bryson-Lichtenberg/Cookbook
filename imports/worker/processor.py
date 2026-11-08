@@ -121,6 +121,13 @@ def is_placeholder(recipe: dict) -> bool:
     )
 
 
+def review_text(plan: checks.Plan) -> str:
+    text = short([f.message for f in plan.review], 3)
+    if plan.review_kind == "catalog":
+        return text + ". Add a Mealie alias or record a decision; the worker retries on its own."
+    return text + ". Fix the JSON, then set Ready for import."
+
+
 def short(items: list[str], limit: int = 6) -> str:
     shown = ", ".join(items[:limit])
     return shown + (f" (+{len(items) - limit} more)" if len(items) > limit else "")
@@ -377,7 +384,11 @@ class Processor:
             plan = checks.plan(self.client, document, self.decisions)
             if plan.review:
                 fp = checks.catalog_fingerprint(self.client, self.decisions)
+                text = review_text(plan)
                 self.state.save_job(row.recipe_id, review_kind=plan.review_kind, catalog_fp=fp)
+                if text != row.get(t.DETAIL):
+                    self.state.save_job(row.recipe_id, detail=text)
+                    return Outcome(candidate, t.REVIEW, text, sha=sha)
                 self.report.deferred.append(f"{row.recipe_id}: still waiting for a catalog decision")
                 return None
         return Prepared(candidate, file_id, sha, document, entry)
@@ -475,14 +486,8 @@ class Processor:
 
         plan = checks.plan(client, document, self.decisions)
         if plan.review:
-            messages = [f.message for f in plan.review]
-            text = short(messages, 3)
-            if plan.review_kind == "catalog":
-                text += ". Add a Mealie alias or record a decision; the worker retries on its own."
-                fp = checks.catalog_fingerprint(client, self.decisions)
-            else:
-                text += ". Fix the JSON, then set Ready for import."
-                fp = None
+            text = review_text(plan)
+            fp = checks.catalog_fingerprint(client, self.decisions) if plan.review_kind == "catalog" else None
             self.state.save_job(
                 rid, status="review", sha256=item.sha, import_record_id=record_id, review_kind=plan.review_kind, catalog_fp=fp, detail=text
             )
