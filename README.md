@@ -119,7 +119,7 @@ Never run `docker compose down -v`. That can delete volumes.
 
 `imports/worker/` imports recipes that ChatGPT Work marks ready in the Recipe Migration Tracker. launchd runs `worker.py run-once` every 10 minutes and at login; no AI agent stays running. Each run only reads Drive, writes single tracker cells, and imports through `import_recipe.py`.
 
-**Queue.** Recipe Inventory columns Q–V belong to the worker: `Import status` (`Ready for import` → `Importing` → `Imported` / `Review needed` / `Failed`), `Import claim`, `Mealie recipe id`, `Import detail`, `Import updated`, `Imported JSON sha256`. Work sets only `Ready for import`. The worker also fills `Imported to Mealie?` and `Mealie slug`, appends every result to the `Import Log` tab, and keeps the `Mealie Foods` tab in step with the catalog. For batches listed in `manifest_bridge_batches` (Batch 03), a blank status plus a `MANIFEST.csv` row with `Pass` and `Ready` / `Review before cooking` also counts as ready.
+**Queue.** The worker owns six Recipe Inventory columns, added after Work's last column (currently X–AC) and found by header name: `Import status` (`Ready for import` → `Importing` → `Imported` / `Review needed` / `Failed`), `Import claim`, `Mealie recipe id`, `Import detail`, `Import updated`, `Imported JSON sha256`. Work sets only `Ready for import`. The worker also fills `Imported to Mealie?` and `Mealie slug`, appends every result to the `Import Log` tab, and keeps the `Mealie Foods` tab in step with the catalog. For batches listed in `manifest_bridge_batches` (Batch 03), a blank status plus a `MANIFEST.csv` row with `Pass` and `Ready` / `Review before cooking` also counts as ready.
 
 **Per recipe:** the JSON must exist in Drive and match the manifest sha256, then it is claimed, checked against the schema, and planned against the catalog. A Mealie admin backup and a SQLite snapshot are taken before the first write in a 2-hour window. The recipe is imported, and the result is read back and compared field by field. A new unit, a new food that looks like an existing one (`feta` next to `feta cheese`), or one food in two convertible units sends the recipe to `Review needed` instead. Catalog-only reviews retry by themselves once an alias or decision is added.
 
@@ -151,6 +151,7 @@ Day to day:
 .venv/bin/python imports/worker/worker.py approve-unit "sprig" --reason "count unit"
 .venv/bin/python imports/worker/worker.py requeue SHL-PREP-106 --reason "fixed JSON"
 .venv/bin/python imports/worker/worker.py digest                  # Markdown for the handoff doc
+.venv/bin/python imports/worker/reconcile.py --batch "Batch 03"  # read-only tracker vs Mealie check
 .venv/bin/python -m unittest discover -s imports/worker/tests     # tests
 ```
 
