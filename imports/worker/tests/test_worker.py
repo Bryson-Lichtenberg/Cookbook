@@ -167,6 +167,9 @@ class WorkerTestCase(unittest.TestCase):
             updates[(row.number, t.CLAIM)] = claim
         tracker.write(updates)
 
+    def non_progress_writes(self) -> int:
+        return sum(1 for range_, _ in self.sheets.writes if not range_.startswith(f"'{t.PROGRESS_TAB}'"))
+
     def work_columns(self):
         """Columns A-P (Work's) of every inventory row."""
         return [r[:16] for r in self.sheets.grids["Recipe Inventory"]]
@@ -186,11 +189,11 @@ class QueueTests(WorkerTestCase):
             self.assertEqual(row.get(t.SHA), hashlib.sha256(as_bytes(document)).hexdigest())
             self.assertEqual(row.get(t.CLAIM), "")
         recipes_before = len(self.mealie.recipes)
-        writes_before = len(self.sheets.writes)
+        writes_before = self.non_progress_writes()
         report = self.run_cycle()
         self.assertEqual(report.outcomes, [])
         self.assertEqual(len(self.mealie.recipes), recipes_before)
-        self.assertEqual(len(self.sheets.writes), writes_before)
+        self.assertEqual(self.non_progress_writes(), writes_before)
         self.assertEqual(len(self.sheets.grids["Import Log"]), 1 + 3)
 
     def test_rows_work_has_not_marked_ready_are_untouched(self):
@@ -538,6 +541,120 @@ class CatalogTests(WorkerTestCase):
         self.assertTrue(checks.lookalikes("cheese feta", catalog))
         self.assertEqual(checks.lookalikes("dark soy sauce", catalog), [])
         self.assertEqual(checks.lookalikes("gochujang", catalog), [])
+
+
+    def test_spelling_variant_is_aliased_and_imported(self):
+        self.mealie.foods.append({"id": "crumb", "name": "bread crumb", "pluralName": None, "aliases": []})
+        doc = recipe("test-book-2026-p008-meatballs", "Meatballs", [ingredient(30, "gram", "breadcrumbs"), ingredient(1, "pinch", "salt")])
+        self.publish("B03-001", doc)
+        self.write_manifest()
+        self.run_cycle(only={"B03-001"})
+        row = self.row("B03-001")
+        self.assertEqual(row.status, t.IMPORTED, row.get(t.DETAIL))
+        self.assertIn("'breadcrumbs' -> 'bread crumb'", row.get(t.DETAIL))
+        food = next(f for f in self.mealie.foods if f["id"] == "crumb")
+        self.assertEqual(food["aliases"], [{"name": "breadcrumbs"}])
+        imported = self.mealie.by_record("test-book-2026-p008-meatballs")[0]
+        self.assertEqual(imported["recipeIngredient"][0]["food"]["name"], "bread crumb")
+        self.assertEqual(json.loads(self.decisions_path.read_text())["aliases_added"], {"breadcrumbs": "bread crumb"})
+
+    def test_variant_rules(self):
+        def foods(*names):
+            return {checks.ir.normalize(n): {"id": n, "name": n} for n in names}
+
+        self.assertEqual(checks.variant_twin("canned san marzano tomatoes", foods("canned san marzano tomato"))["name"], "canned san marzano tomato")
+        self.assertEqual(
+            checks.variant_twin("roasted garlic brown butter seasoning", foods("roasted garlic and brown butter seasoning"))["name"],
+            "roasted garlic and brown butter seasoning",
+        )
+        self.assertEqual(checks.variant_twin("half & half", foods("half and half"))["name"], "half and half")
+        self.assertIsNone(checks.variant_twin("tomatoes", foods("tomato")))  # single words wait for a decision
+        self.assertIsNone(checks.variant_twin("red peppers", foods("red pepper")))  # pepper(s) can be a spice or a vegetable
+        self.assertIsNone(checks.variant_twin("2% american cheese", foods("american cheese")))
+        self.assertIsNone(checks.variant_twin("sweet relish", foods("sweet pickle relish")))
+        self.assertIsNone(checks.variant_twin("bread crumbs", foods("bread crumb", "breadcrumb")))  # two candidates
+
+    def test_decisions_tab_alias_and_distinct_rows(self):
+        both = recipe("test-book-2026-p009-salad", "Salad", [ingredient(50, "gram", "feta"), ingredient(1, "teaspoon", "ground cumin")])
+        self.publish("B03-001", both)
+        self.write_manifest()
+        self.run_cycle(only={"B03-001"})
+        self.assertEqual(self.row("B03-001").status, t.REVIEW)
+        self.assertIn("Catalog Decisions tab", self.row("B03-001").get(t.DETAIL))
+        tab = self.sheets.grids[t.DECISIONS_TAB]
+        self.assertEqual(tab[0], list(t.DECISIONS_HEADERS))
+        tab.append(["feta", "Alias", "feta cheese", "Panel says feta cheese crumbles", "Work", ""])
+        tab.append(["ground cumin", "Distinct", "", "Ground spice, not whole seed", "Work", ""])
+        tab.append(["mystery", "Alias", "no such food", "", "Work", ""])
+        tab.append(["old", "Distinct", "", "", "Work", "Applied earlier"])
+        self.run_cycle()
+        self.assertEqual(self.row("B03-001").status, t.IMPORTED, self.row("B03-001").get(t.DETAIL))
+        self.assertTrue(tab[1][5].startswith("Applied"), tab[1])
+        self.assertTrue(tab[2][5].startswith("Applied"), tab[2])
+        self.assertTrue(tab[3][5].startswith("Rejected: no existing food"), tab[3])
+        self.assertEqual(tab[4][5], "Applied earlier")
+        self.assertNotIn("old", checks.Decisions(self.decisions_path).distinct_foods)
+        names = [i["food"]["name"] for i in self.mealie.by_record("test-book-2026-p009-salad")[0]["recipeIngredient"]]
+        self.assertEqual(names, ["feta cheese", "ground cumin"])
+
+
+class OperationTests(WorkerTestCase):
+    def test_held_status_is_never_imported(self):
+        self.set_status("B03-001", t.HELD)
+        self.run_cycle()
+        self.assertEqual(self.row("B03-001").status, t.HELD)
+        self.assertEqual(self.mealie.by_record(GOOD["B03-001"]["extras"]["importRecordId"]), [])
+
+    def test_time_budget_leaves_the_rest_for_the_next_pass(self):
+        processor = self.processor()
+        processor.config = dict(CONFIG, max_cycle_minutes=0)
+        report = processor.run()
+        self.assertEqual(report.outcomes, [])
+        self.assertTrue(any("time budget" in w for w in report.warnings))
+        self.run_cycle()
+        self.assertEqual(self.row("B03-001").status, t.IMPORTED)
+
+    def test_progress_distinguishes_empty_queue_from_completion(self):
+        self.run_cycle()
+        values = {r[0]: r[1] for r in self.sheets.grids[t.PROGRESS_TAB] if r and r[0]}
+        self.assertEqual(values["Total indexed recipes"], 5)
+        self.assertEqual(values["Imported"], 3)
+        self.assertEqual(values["Not yet converted"], 2)
+        self.assertIn("not completion", values["Migration state"])
+        self.assertIsNone(processor_state(self).get("final_reconciliation"))
+
+        self.set_status("B03-003", t.HELD)
+        grid = self.sheets.grids["Recipe Inventory"]
+        notes = HEADERS.index("Notes / QA")
+        grid[5][notes] = "Batch 05 QA: Held — panel and method disagree."
+        self.run_cycle()
+        values = {r[0]: r[1] for r in self.sheets.grids[t.PROGRESS_TAB] if r and r[0]}
+        self.assertEqual(values["Held for source review"], 2)
+        self.assertTrue(values["Migration state"].startswith("Complete"), values["Migration state"])
+        self.assertIn("passed", values["Final reconciliation"])
+        calls = len(self.mealie.calls)
+        self.run_cycle()
+        self.assertLess(len(self.mealie.calls) - calls, 20)  # reconciliation is not repeated while counts are unchanged
+
+
+    def test_holds_listed_only_in_held_recipes_md_count_as_held(self):
+        text = "# Batch 03 held recipes\n\n- **BL-001 · Backlog Recipe** (PDF p. 1). Panel and steps disagree; see B03-001.\n"
+        self.drive.put("held03", "HELD_RECIPES.md", text.encode(), "fold03")
+        import progress
+
+        state = processor_state(self)
+        self.assertEqual(progress.held_ids(self.drive, "conv", state), {"BL-001"})
+        self.drive.files["held03"]["data"] = b"# none\n"
+        self.assertEqual(progress.held_ids(self.drive, "conv", state), set())
+        self.drive.files["held03"]["data"] = text.encode()
+        self.run_cycle()
+        values = {r[0]: r[1] for r in self.sheets.grids[t.PROGRESS_TAB] if r and r[0]}
+        self.assertEqual(values["Held for source review"], 1)
+        self.assertEqual(values["Not yet converted"], 1)
+
+
+def processor_state(case) -> State:
+    return State(case.tmp / "state" / "state.db")
 
 
 class TrackerSetupTests(WorkerTestCase):

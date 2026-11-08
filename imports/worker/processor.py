@@ -7,7 +7,9 @@ Selection (never anything else):
 - blank-status rows in a manifest-bridge batch whose MANIFEST.csv says validationResult=Pass and
   qaStatus Ready or Review before cooking (Work's existing publication signal);
 - "Review needed" rows that were held only for a catalog decision, once the catalog or
-  catalog_decisions.json has changed since.
+  catalog_decisions.json has changed since (Work records decisions on the Catalog Decisions tab).
+"Held", "Imported" and "Failed" rows are never picked up; Work republishes by setting Ready for import.
+A cycle takes everything eligible, stopping early only at max_cycle_minutes.
 
 Every job is verified before it is claimed: the JSON exists in Drive, its sha256 matches the
 manifest when the manifest lists it, and it passes the schema. Claims and results are written
@@ -23,6 +25,7 @@ import json
 import logging
 import re
 import socket
+import time
 import urllib.error
 import urllib.parse
 from dataclasses import dataclass, field
@@ -31,6 +34,7 @@ from pathlib import Path
 
 import checks
 import import_recipe as ir
+import progress
 import tracker as t
 import verify_import
 from backups import BackupError
@@ -124,7 +128,10 @@ def is_placeholder(recipe: dict) -> bool:
 def review_text(plan: checks.Plan) -> str:
     text = short([f.message for f in plan.review], 3)
     if plan.review_kind == "catalog":
-        return text + ". Add a Mealie alias or record a decision; the worker retries on its own."
+        return text + (
+            ". Same product: add an Alias row on the Catalog Decisions tab. Different product: add a Distinct row."
+            " The worker retries on its own."
+        )
     return text + ". Fix the JSON, then set Ready for import."
 
 
@@ -226,19 +233,96 @@ class Processor:
         except Exception as exc:  # noqa: BLE001 - any failure here means Mealie is unusable
             self.notify("mealie", f"Mealie is not reachable: {exc}")
             raise CycleAbort(f"Mealie unreachable: {exc}") from exc
+        if not dry_run and not only:
+            self.apply_catalog_decisions()
         manifests = Manifests(self.drive, self.config["conversion_folder_id"])
         candidates = self.select(rows, manifests, only)
         cap = min(limit or self.config["max_recipes_per_cycle"], self.config["max_recipes_per_cycle"])
         candidates = candidates[:cap]
         size = max(1, int(self.config["group_size"]))
+        started, budget = time.monotonic(), float(self.config.get("max_cycle_minutes", 30)) * 60
         try:
             for start in range(0, len(candidates), size):
+                if time.monotonic() - started > budget:
+                    self.report.warnings.append(f"time budget reached; {len(candidates) - start} recipe(s) left for the next pass")
+                    break
                 self.run_group(candidates[start : start + size], manifests)
         except CycleAbort as exc:
             self.report.aborted = str(exc)
         if not dry_run and not self.report.aborted:
             self.publish_catalog()
+        if not dry_run and not only and self.config.get("progress_tab", True):
+            self.publish_progress(manifests)
         return self.report
+
+    def apply_catalog_decisions(self) -> None:
+        """Apply new rows of the Catalog Decisions tab once each. Alias makes the new food name match
+        an existing Mealie food; Distinct lets the name be created as its own food."""
+        try:
+            entries = self.tracker.read_decisions()
+        except GoogleError as exc:
+            self.report.warnings.append(f"Catalog Decisions tab not read: {exc}")
+            return
+        results = {}
+        stamp = self.now().strftime("%Y-%m-%d %H:%M")
+        for number, (name, decision, existing, reason, by, result) in entries:
+            if result or not name or not decision:
+                continue
+            foods = self.client.load_foods()
+            current = foods.get(ir.normalize(name))
+            if decision.lower() == "alias":
+                if not existing:
+                    results[number] = "Rejected: an Alias needs the existing food's name in column C"
+                    continue
+                try:
+                    target = checks.add_alias(self.client, self.decisions, name, existing)
+                except checks.CatalogError as exc:
+                    results[number] = f"Rejected: {exc}"
+                    continue
+                except ir.ImportError as exc:
+                    self.report.warnings.append(f"Catalog Decisions row {number} not applied yet: {exc}")
+                    continue
+                results[number] = f"Applied {stamp}: '{name}' now matches existing '{target}'"
+            elif decision.lower() == "distinct":
+                if current:
+                    results[number] = f"Rejected: '{name}' already matches existing '{current['name']}'"
+                    continue
+                self.decisions.save(distinct_foods={name: f"{reason or 'no reason given'} ({by or 'Catalog Decisions tab'}, {stamp})"})
+                results[number] = f"Applied {stamp}: '{name}' will be created as its own food"
+            else:
+                results[number] = "Rejected: Decision must be Alias or Distinct"
+        if results:
+            self.tracker.write_decision_results(results)
+            self._fingerprint = None
+            for number, text in sorted(results.items()):
+                self.log.info("Catalog Decisions row %s: %s", number, text)
+
+    def publish_progress(self, manifests: Manifests) -> None:
+        """Rewrite the Migration Progress tab; once every indexed recipe is processed, reconcile
+        the tracker, Import Log and Mealie (again whenever the counts change)."""
+        try:
+            rows = self.tracker.load()
+            summary = progress.Summary(rows, progress.held_ids(self.drive, self.config["conversion_folder_id"], self.state))
+            reconciliation = self.state.get("final_reconciliation") or {}
+            if summary.complete and reconciliation.get("fp") != summary.fingerprint():
+                import reconcile
+
+                _, problems = reconcile.check(
+                    rows, self.tracker, manifests, self.state, self.client, self.config.get("manifest_bridge_batches") or []
+                )
+                result = "passed: tracker, Import Log and Mealie agree" if not problems else f"{len(problems)} issue(s): {short(problems, 3)}"
+                reconciliation = {"fp": summary.fingerprint(), "at": self.now().strftime("%Y-%m-%d %H:%M"), "result": result}
+                self.state.set("final_reconciliation", reconciliation)
+                self.notify("migration-complete", f"Every indexed recipe has been processed; final reconciliation {result}"[:200])
+            if summary.complete:
+                text = f"{reconciliation['at']}: {reconciliation['result']}"
+            else:
+                text = "Runs automatically once no recipe is waiting to be converted, published or imported."
+            stamp = self.now().strftime("%Y-%m-%d %H:%M")
+            last = self.report.summary() + (f"; {len(self.report.warnings)} warning(s)" if self.report.warnings else "")
+            self.tracker.publish_progress(summary.sheet_rows(stamp, f"{stamp} on {self.worker_id}: {last}", text))
+        except (GoogleError, ir.ImportError, t.TrackerError) as exc:
+            self.report.warnings.append(f"Migration Progress tab not refreshed: {exc}")
 
     def publish_catalog(self) -> None:
         """Keep the tracker's Mealie Foods tab in step with the catalog so Work can reuse
@@ -297,6 +381,8 @@ class Processor:
                 job = self.state.job(row.recipe_id)
                 if job.get("review_kind") == "catalog" and job.get("catalog_fp") != self.fingerprint():
                     recheck.append(Candidate(row, "recheck", t.REVIEW))
+            elif status == t.HELD:
+                continue
             elif status not in t.STATUSES:
                 self.report.warnings.append(f"{row.recipe_id}: unknown Import status {status!r} left untouched")
         return resume + recheck + ready + bridge
@@ -503,8 +589,10 @@ class Processor:
             self.state.save_job(rid, status="review", sha256=item.sha, import_record_id=record_id, review_kind="qa", catalog_fp=None, detail=text)
             return Outcome(item.candidate, t.REVIEW, text, sha=item.sha, claimed=True, claim=item.claim)
 
+        aliases = [f"'{name}' -> '{target}'" for name, target in plan.aliases.items()]
         if self.dry_run:
             extra = f"; new foods: {short(plan.new_foods)}" if plan.new_foods else ""
+            extra += f"; would add aliases: {short(aliases)}" if aliases else ""
             return Outcome(item.candidate, "Would import", f"checks passed{extra}", sha=item.sha, claimed=True, claim=item.claim)
 
         try:
@@ -517,6 +605,8 @@ class Processor:
 
         attempts = (job.get("attempts") or 0) + 1
         try:
+            for name, target in plan.aliases.items():
+                checks.add_alias(client, self.decisions, name, target)
             hint, recovered = self.slug_hint(item, job)
             self.state.save_job(rid, status="importing", sha256=item.sha, attempts=attempts, import_record_id=record_id)
             recipe = ir.upsert(client, document, existing_slug=hint)
@@ -524,6 +614,10 @@ class Processor:
             self.state.save_job(rid, status="imported_unverified", slug=recipe["slug"], mealie_id=recipe["id"])
             fresh = client.call("GET", f"/api/recipes/{urllib.parse.quote(recipe['slug'])}")
             problems = verify_import.check(document, fresh, client)
+        except checks.CatalogError as exc:
+            text = f"could not add a spelling-variant alias: {exc}. Record the food on the Catalog Decisions tab."
+            self.state.save_job(rid, status="review", sha256=item.sha, import_record_id=record_id, review_kind="qa", catalog_fp=None, detail=text)
+            return Outcome(item.candidate, t.REVIEW, text, sha=item.sha, claimed=True, claim=item.claim)
         except Exception as exc:  # noqa: BLE001 - classified below
             if not is_transient(exc):
                 if isinstance(exc, ir.ImportError):
@@ -564,6 +658,8 @@ class Processor:
             notes.append("adopted a recipe left half-created by an interrupted run")
         if plan.new_foods:
             notes.append(f"new foods: {short(plan.new_foods)}")
+        if aliases:
+            notes.append(f"spelling-variant aliases added: {short(aliases)}")
         if plan.new_units:
             notes.append(f"new approved units: {short(plan.new_units)}")
         return self.imported(item, fresh, notes)

@@ -1,0 +1,16 @@
+---
+description: How AI work is split for the cookbook-to-Mealie migration (deterministic worker first, Grok sub-agents for routine work, Opus as orchestrator and reviewer)
+alwaysApply: true
+---
+# Cookbook migration orchestration
+
+- The launchd worker (`imports/worker/worker.py run-once`, every 10 minutes) does all polling, downloads, hash and schema checks, imports, readback and tracker updates. Never put an LLM in that loop, and never keep an agent running to wait for an empty queue. Check state with `worker.py progress` / `status` instead.
+- Prefer a deterministic rule, script or test over an LLM whenever the decision is mechanical (for example the spelling-variant alias rule in `checks.variant_twin`).
+- Delegate bounded work to the Grok sub-agents in `.cursor/agents/` and pin `grok-4.7-high-fast` explicitly on every Task call (a Task without `model` inherits the parent model):
+  - `catalog-triage` (read-only): proposes Alias / Distinct / source fix from `imports/worker/triage.py`.
+  - `worker-engineer`: small worker changes with tests; no live writes.
+  - `migration-qa` (read-only): recurring batch problems and handoff-document drafts.
+- The orchestrator (Opus) reviews and performs consequential mutations itself, one at a time: Catalog Decisions rows, `approve-unit`, `requeue`, handoff-document edits, commits, and any change to `processor.py`, `checks.py`, `tracker.py`, `import_recipe.py`.
+- Run read-only sub-agents in parallel; never let two agents edit the same tracker rows, Mealie catalog or worker file.
+- Give sub-agents only the files and commands they need and ask for compact tables, not logs. Do not re-argue decisions already in `imports/worker/catalog_decisions.json`.
+- If a pinned model is rejected, report it; do not retry with a different or inherited model.

@@ -16,9 +16,31 @@
     "fat-free cheese": "generic in the source; fat-free cottage cheese is a specific product",
     "reduced-fat cheese": "generic in the source; not cream cheese",
     "instant rice": "may be white or brown; instant white rice is specific",
-    "beef flour": "may differ from beef and organ flour; Work to confirm the product"
+    "beef flour": "may differ from beef and organ flour; Work to confirm the product",
+    "2% american cheese": "SHL-ORIG-020: reduced-fat variant of American cheese (same rule as 2% mozzarella) (Cursor (owner policy), 2026-11-07 18:49)",
+    "relish": "SHL-ORIG-020: relish type unspecified; not assumed sweet (Cursor (owner policy), 2026-11-07 18:49)",
+    "barbecue sauce": "SHL-PREP-057: 'BBQ sauce' unspecified; not the low-calorie or sugar-free product (Cursor (owner policy), 2026-11-07 18:49)",
+    "crushed tomatoes": "SHL-SLOW-109: canned crushed tomatoes, not fresh tomato or fire-roasted crushed tomatoes (Cursor (owner policy), 2026-11-07 18:49)",
+    "cake": "CREAMI-019-01: 'cake pieces or mini muffins', no specific product (Cursor (owner policy), 2026-11-07 18:49)",
+    "brownie": "CREAMI-023-02: 'Fiber One brownie or any brownie'; not protein brownie or brownie mix (Cursor (owner policy), 2026-11-07 18:49)",
+    "salted caramel syrup": "CREAMI-035-01/038-01: salted caramel is a different syrup flavor from caramel (Cursor (owner policy), 2026-11-07 18:49)",
+    "vanilla pudding mix": "CREAMI-038-02: not stated sugar-free (Cursor (owner policy), 2026-11-07 18:49)",
+    "chocolate pudding mix": "CREAMI-043-01: 'chocolate jello pudding mix', not stated sugar-free (Cursor (owner policy), 2026-11-07 18:49)",
+    "salted caramel protein shake": "CREAMI-044-02/054-01/067-02: salted caramel is a different shake flavor from caramel (Cursor (owner policy), 2026-11-07 18:49)",
+    "salted caramel sauce": "CREAMI-048-02: different flavor from caramel sauce (Cursor (owner policy), 2026-11-07 18:49)",
+    "caramel": "CREAMI-054-01: '10g caramel', form unstated (Cursor (owner policy), 2026-11-07 18:49)",
+    "oats": "CREAMI-055-02: oat type unstated; not oat milk or steel cut oats (Cursor (owner policy), 2026-11-07 18:49)",
+    "chocolate protein bar": "CREAMI-056-01: Pure Protein Chocolate Deluxe bar; existing 'protein chocolate bar' is Hormbles Chormbles candy bar (Cursor (owner policy), 2026-11-07 18:49)",
+    "unsweetened almond milk": "CREAMI-062-02: plain, not vanilla (Cursor (owner policy), 2026-11-07 18:49)",
+    "sugar-free pudding mix": "CREAMI-069-02: 'any flavor'; not a specific flavor (Cursor (owner policy), 2026-11-07 18:49)",
+    "garlic parmesan seasoning": "TS-MEAL-018: not the spicy variant (Cursor (owner policy), 2026-11-07 18:49)",
+    "roast beef": "TS-JFM-043: cooked deli roast beef, not a raw beef roast (Cursor (owner policy), 2026-11-07 18:49)",
+    "sharp cheddar": "SHL-SLOW-053/069/074: sharp, not extra sharp (Cursor (owner policy), 2026-11-07 19:03)",
+    "canned diced tomatoes": "SHL-PREP-070: diced cans are a different product from the unspecified '14.5oz can tomatoes' (Cursor (owner policy), 2026-11-07 19:03)"
   },
-  "approved_units": {},
+  "approved_units": {
+    "drop": "count unit for liquid sweetener drops (SHL-ORIG-107); no conversion, like slice/scoop"
+  },
   "aliases_added": {
     "brie": "brie cheese",
     "chipotle chile powder": "chipotle chili powder",
@@ -35,6 +57,18 @@
     "granulated stevia": "granulated stevia sweetener",
     "fine salt": "salt",
     "fresh parsley": "parsley",
-    "white vinegar": "distilled white vinegar"
+    "white vinegar": "distilled white vinegar",
+    "breadcrumbs": "bread crumb",
+    "canned san marzano tomatoes": "canned san marzano tomato",
+    "roasted garlic brown butter seasoning": "roasted garlic and brown butter seasoning",
+    "sweet relish": "sweet pickle relish",
+    "boneless skinless chicken breast": "chicken breast",
+    "beef barbacoa": "prepared beef barbacoa",
+    "dried bay leaf": "bay leaf",
+    "frozen mixed vegetables": "frozen mixed vegetable",
+    "extra sharp cheddar": "extra sharp cheddar cheese",
+    "mascarpone": "mascarpone cheese",
+    "ancho chili powder": "ancho chile powder",
+    "canned fire-roasted tomatoes": "canned fire-roasted tomato"
   }
 }

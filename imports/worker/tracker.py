@@ -15,7 +15,8 @@ IMPORTING = "Importing"
 IMPORTED = "Imported"
 REVIEW = "Review needed"
 FAILED = "Failed"
-STATUSES = (READY, IMPORTING, IMPORTED, REVIEW, FAILED)
+HELD = "Held"  # set by Work; the worker never imports it
+STATUSES = (READY, IMPORTING, IMPORTED, REVIEW, FAILED, HELD)
 
 ID = "Recipe ID"
 NAME = "Recipe name"
@@ -37,6 +38,10 @@ WORKER_COLUMNS = (STATUS, CLAIM, MEALIE_ID, DETAIL, UPDATED, SHA)
 LOG_HEADERS = ("Timestamp", "Recipe ID", "Recipe name", "Batch", "Status", "Detail", "Mealie slug", "JSON sha256", "Worker")
 CATALOG_TAB = "Mealie Foods"
 CATALOG_HEADERS = ("Food (use this name)", "Also matches (aliases, plural)", "Updated")
+DECISIONS_TAB = "Catalog Decisions"
+DECISIONS_HEADERS = ("New food name", "Decision", "Existing food (for Alias)", "Reason / source evidence", "Recorded by", "Worker result")
+DECISIONS = ("Alias", "Distinct")
+PROGRESS_TAB = "Migration Progress"
 
 DRIVE_ID = re.compile(r"(?:/d/|[?&]id=)([A-Za-z0-9_-]{20,})")
 
@@ -157,6 +162,22 @@ class Tracker:
         if rows:
             self.sheets.update_values([(f"{quote_tab(CATALOG_TAB)}!A2", rows)])
 
+    def read_decisions(self) -> list[tuple[int, list[str]]]:
+        """Rows of the Catalog Decisions tab as (sheet row number, six cells)."""
+        grid = self.sheets.get_values([f"{quote_tab(DECISIONS_TAB)}!A2:F"], "FORMATTED_VALUE")[0]
+        width = len(DECISIONS_HEADERS)
+        return [(i, [text(v) for v in (r + [""] * width)[:width]]) for i, r in enumerate(grid, start=2) if any(text(v) for v in r)]
+
+    def write_decision_results(self, results: dict[int, str]) -> None:
+        self.sheets.update_values([(f"{quote_tab(DECISIONS_TAB)}!F{r}", [[v]]) for r, v in sorted(results.items())])
+
+    def publish_progress(self, rows: list[list]) -> None:
+        """Rewrite the worker-owned Migration Progress tab as one fixed-size block."""
+        width = max(len(r) for r in rows)
+        block = [list(r) + [""] * (width - len(r)) for r in rows]
+        block += [[""] * width for _ in range(max(0, 60 - len(block)))]
+        self.sheets.update_values([(f"{quote_tab(PROGRESS_TAB)}!A1", block)])
+
     def ensure_schema(self, apply: bool) -> list[str]:
         """Add the worker columns to the right of the existing ones and create the log tab.
 
@@ -222,7 +243,13 @@ class Tracker:
                     "pasteType": "PASTE_FORMAT",
                 }
             }
-        new_tabs = [(name, headers) for name, headers in ((self.log_tab, LOG_HEADERS), (CATALOG_TAB, CATALOG_HEADERS)) if name not in sheets]
+        tabs = (
+            (self.log_tab, LOG_HEADERS),
+            (CATALOG_TAB, CATALOG_HEADERS),
+            (DECISIONS_TAB, DECISIONS_HEADERS),
+            (PROGRESS_TAB, ("Cookbook migration progress",)),
+        )
+        new_tabs = [(name, headers) for name, headers in tabs if name not in sheets]
         for name, headers in new_tabs:
             actions.append(f"create tab {name!r} with headers {', '.join(headers)}")
         if not apply:
@@ -248,5 +275,20 @@ class Tracker:
         self.sheets.batch_update(follow_up)
         for name, headers in new_tabs:
             self.sheets.update_values([(f"{quote_tab(name)}!A1", [list(headers)])])
+        decisions_id = next(s["properties"]["sheetId"] for s in self.sheets.metadata()["sheets"] if s["properties"]["title"] == DECISIONS_TAB)
+        self.sheets.batch_update(
+            [
+                {
+                    "setDataValidation": {
+                        "range": {"sheetId": decisions_id, "startRowIndex": 1, "startColumnIndex": 1, "endColumnIndex": 2},
+                        "rule": {
+                            "condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": d} for d in DECISIONS]},
+                            "strict": True,
+                            "showCustomUi": True,
+                        },
+                    }
+                }
+            ]
+        )
         self.load()
         return actions

@@ -3,12 +3,15 @@
   "inventory_tab": "Recipe Inventory",
   "log_tab": "Import Log",
   "conversion_folder_id": "1hoUUskrCBQ-LtOPjMp32tGXXMndG8ycm",
-  "manifest_bridge_batches": ["Batch 03"],
+  "manifest_bridge_batches": [
+    "Batch 03"
+  ],
   "mealie_base_url": "http://127.0.0.1:9925",
   "credentials_path": "~/.config/cookbook-import-worker/service-account.json",
   "state_dir": "data/import-worker",
   "interval_minutes": 10,
-  "max_recipes_per_cycle": 40,
+  "max_recipes_per_cycle": 1000,
+  "max_cycle_minutes": 30,
   "group_size": 10,
   "max_attempts": 3,
   "claim_timeout_minutes": 60,

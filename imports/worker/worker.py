@@ -6,6 +6,7 @@ Commands (run with the repo's .venv Python from the repo root):
   init-tracker [--apply]    add the worker columns and the Import Log / Mealie Foods tabs (preview without --apply)
   run-once [--only IDS] [--limit N] [--dry-run]
   status                    queue counts and local journal
+  progress                  migration progress (what the Migration Progress tab shows)
   requeue ID [ID ...]       set Review needed / Failed / Imported rows back to Ready for import
   decide-food NAME (--alias-of EXISTING | --distinct REASON)
   approve-unit NAME --reason TEXT
@@ -63,15 +64,20 @@ def state_dir(config: dict) -> Path:
 def setup_logging(config: dict) -> logging.Logger:
     log_dir = state_dir(config) / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("launchd.out.log", "launchd.err.log"):
+        path = log_dir / name
+        if path.is_file() and path.stat().st_size > 1_000_000:
+            path.replace(path.with_name(name + ".1"))
     logger = logging.getLogger("import-worker")
     logger.setLevel(logging.INFO)
     if not logger.handlers:
         handler = logging.handlers.RotatingFileHandler(log_dir / "worker.log", maxBytes=1_000_000, backupCount=5)
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         logger.addHandler(handler)
-        console = logging.StreamHandler(sys.stderr)
-        console.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
-        logger.addHandler(console)
+        if sys.stderr.isatty():
+            console = logging.StreamHandler(sys.stderr)
+            console.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
+            logger.addHandler(console)
     return logger
 
 
@@ -94,10 +100,19 @@ def google(config: dict):
     return session, sheets, DriveApi(session), t.Tracker(sheets, config["inventory_tab"], config["log_tab"])
 
 
+# Outages that usually clear on their own (Wi-Fi after wake, Docker still starting) alert only
+# once passes have been failing for this long.
+OUTAGE_KEYS = ("google", "tracker", "mealie")
+OUTAGE_GRACE = timedelta(minutes=20)
+
+
 def make_notifier(config: dict, state: State, logger: logging.Logger):
     def notify(key: str, message: str) -> None:
         logger.warning("%s: %s", key, message)
         if not config.get("notify"):
+            return
+        since = state.get("failing_since")
+        if key in OUTAGE_KEYS and (not since or datetime.now().astimezone() - datetime.fromisoformat(since) < OUTAGE_GRACE):
             return
         last = state.get(f"notified:{key}")
         now = datetime.now().astimezone()
@@ -155,12 +170,18 @@ def cmd_run_once(args, config: dict) -> int:
             except GoogleError as exc:
                 make_notifier(config, state, logger)("google", f"Google access failed: {exc}")
                 logger.error("Google access failed: %s", exc)
+                mark_failing(state)
                 return 1
             except CycleAbort as exc:
                 logger.error("cycle aborted: %s", exc)
+                mark_failing(state)
                 return 1
             finally:
                 signal.alarm(0)
+            if report.aborted:
+                mark_failing(state)
+            else:
+                state.delete("failing_since")
     except AlreadyRunning as exc:
         logger.info("%s; nothing to do", exc)
         return 0
@@ -182,6 +203,11 @@ def cmd_run_once(args, config: dict) -> int:
             f"attention-{datetime.now():%Y%m%d%H%M}", f"{len(attention)} recipe(s) need attention in the tracker"
         )
     return 1 if report.aborted else 0
+
+
+def mark_failing(state: State) -> None:
+    if not state.get("failing_since"):
+        state.set("failing_since", datetime.now().astimezone().isoformat())
 
 
 def cmd_check_access(args, config: dict) -> int:
@@ -243,6 +269,18 @@ def cmd_status(args, config: dict) -> int:
     return 0
 
 
+def cmd_progress(args, config: dict) -> int:
+    import progress
+
+    _, _, drive, tracker = google(config)
+    state = State(state_dir(config) / "state.db")
+    print(progress.Summary(tracker.load(), progress.held_ids(drive, config["conversion_folder_id"], state)).text())
+    final = state.get("final_reconciliation")
+    if final:
+        print(f"\nfinal reconciliation {final['at']}: {final['result']}")
+    return 0
+
+
 def cmd_requeue(args, config: dict) -> int:
     _, _, _, tracker = google(config)
     rows = {r.recipe_id: r for r in tracker.load()}
@@ -277,20 +315,15 @@ def cmd_decide_food(args, config: dict) -> int:
         print(f"recorded {args.name!r} as a distinct food: {args.distinct}")
         return 0
     client = ir.MealieClient(config["mealie_base_url"], mealie_token())
-    target = client.load_foods().get(ir.normalize(args.alias_of))
-    if not target or ir.normalize(target["name"]) != ir.normalize(args.alias_of):
-        print(f"no existing food named {args.alias_of!r}")
-        return 1
     if ir.normalize(args.name) in client.load_foods():
         print(f"{args.name!r} already resolves to {client.load_foods()[ir.normalize(args.name)]['name']!r}")
         return 1
-    food = client.call("GET", f"/api/foods/{target['id']}")
-    food["aliases"] = (food.get("aliases") or []) + [{"name": args.name}]
-    client.call("PUT", f"/api/foods/{target['id']}", food)
-    data = json.loads(decisions.raw)
-    data.setdefault("aliases_added", {})[args.name] = target["name"]
-    decisions.path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-    print(f"alias {args.name!r} -> {target['name']!r} added in Mealie")
+    try:
+        target = checks.add_alias(client, decisions, args.name, args.alias_of)
+    except checks.CatalogError as exc:
+        print(exc)
+        return 1
+    print(f"alias {args.name!r} -> {target!r} added in Mealie")
     return 0
 
 
@@ -368,6 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int)
     p.add_argument("--dry-run", action="store_true", help="no Mealie or tracker writes")
     sub.add_parser("status")
+    sub.add_parser("progress")
     p = sub.add_parser("requeue")
     p.add_argument("ids", nargs="+")
     p.add_argument("--reason", default="manual requeue")
