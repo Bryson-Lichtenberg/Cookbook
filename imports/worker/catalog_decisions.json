@@ -1,8 +1,16 @@
 {
   "version": 1,
-  "distinct_foods": {},
+  "distinct_foods": {
+    "2% mozzarella": "different fat level from mozzarella cheese",
+    "cheddar": "full-fat cheddar; reduced-fat and 2% cheddar are different products",
+    "whey-casein protein powder": "unflavored; vanilla is a different product",
+    "ginger": "fresh ginger; ginger purée and ginger beer are different products"
+  },
   "approved_units": {},
   "aliases_added": {
-    "brie": "brie cheese"
+    "brie": "brie cheese",
+    "chipotle chile powder": "chipotle chili powder",
+    "coleslaw mix": "coleslaw vegetable mix",
+    "plain bread crumb": "bread crumb"
   }
 }
