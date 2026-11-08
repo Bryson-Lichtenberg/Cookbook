@@ -523,6 +523,40 @@ class CatalogTests(WorkerTestCase):
         self.assertEqual(self.row("B03-004").status, t.REVIEW)
         self.assertEqual(self.mealie.recipes, {})
 
+    def test_legacy_manifest_with_review_imports_as_review_before_cooking(self):
+        document = GOOD["B03-001"]
+        out = io.StringIO()
+        fields = [
+            "recipeId", "recipe", "cookbook", "sourcePdf", "sourcePages", "importRecordId",
+            "jsonFilename", "artifactUrl", "validationResult", "sourceFidelity", "review",
+        ]
+        writer = csv.DictWriter(out, fieldnames=fields)
+        writer.writeheader()
+        writer.writerow({
+            "recipeId": "B03-001",
+            "recipe": "Chicken Bowl",
+            "validationResult": "Pass",
+            "importRecordId": document["extras"]["importRecordId"],
+            "review": "Check the salt before serving.",
+        })
+        self.drive.put("manifest03", "MANIFEST.csv", out.getvalue().encode(), "fold03")
+        self.set_status("B03-001", t.READY)
+        self.run_cycle(only={"B03-001"})
+        row = self.row("B03-001")
+        self.assertEqual(row.status, t.IMPORTED, row.get(t.DETAIL))
+        self.assertIn("Work QA: review before cooking", row.get(t.DETAIL))
+        self.assertEqual(len(self.mealie.by_record(document["extras"]["importRecordId"])), 1)
+
+    def test_blank_qa_status_column_still_needs_review(self):
+        self.manifest_rows["B03-004"]["qaStatus"] = ""
+        self.write_manifest()
+        self.set_status("B03-004", t.READY)
+        self.run_cycle(only={"B03-004"})
+        row = self.row("B03-004")
+        self.assertEqual(row.status, t.REVIEW)
+        self.assertIn("MANIFEST.csv marks this recipe ? / Pass", row.get(t.DETAIL))
+        self.assertEqual(self.mealie.recipes, {})
+
     def test_mealie_foods_tab_tracks_catalog_and_skips_unchanged(self):
         self.mealie.add_alias("feta cheese", "feta")
         self.run_cycle(only={"B03-002"})

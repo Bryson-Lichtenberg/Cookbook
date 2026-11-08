@@ -165,7 +165,11 @@ class Manifests:
                 text = self.drive.download(files[0]["id"]).decode("utf-8-sig")
                 for row in csv.DictReader(io.StringIO(text)):
                     if row.get("recipeId"):
-                        entries[row["recipeId"].strip()] = {k: (v or "").strip() for k, v in row.items() if k}
+                        entry = {k: (v or "").strip() for k, v in row.items() if k}
+                        # Absent qaStatus is the legacy layout; a blank cell stays blank.
+                        if "qaStatus" not in entry and entry.get("validationResult") == "Pass":
+                            entry["qaStatus"] = "Review before cooking" if entry.get("review") else "Ready"
+                        entries[row["recipeId"].strip()] = entry
             self.by_folder[folder_id] = entries
         return self.by_folder[folder_id]
 
