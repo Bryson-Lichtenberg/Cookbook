@@ -279,7 +279,7 @@ class Processor:
                     recheck.append(Candidate(row, "recheck", t.REVIEW))
             elif status not in t.STATUSES:
                 self.report.warnings.append(f"{row.recipe_id}: unknown Import status {status!r} left untouched")
-        return resume + ready + bridge + recheck
+        return resume + recheck + ready + bridge
 
     def fingerprint(self) -> str:
         if self._fingerprint is None:

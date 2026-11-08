@@ -427,6 +427,17 @@ class CatalogTests(WorkerTestCase):
         imported = self.mealie.by_record("test-book-2026-p005-greek-salad")[0]
         self.assertEqual(imported["recipeIngredient"][0]["food"]["name"], "feta cheese")
 
+    def test_resolved_review_is_not_starved_by_new_work(self):
+        feta = recipe("test-book-2026-p005-greek-salad", "Greek Salad", [ingredient(50, "gram", "feta")])
+        self.publish("B03-001", feta)
+        self.write_manifest()
+        self.run_cycle(only={"B03-001"})
+        self.assertEqual(self.row("B03-001").status, t.REVIEW)
+        self.mealie.add_alias("feta cheese", "feta")
+        self.run_cycle(limit=1)
+        self.assertEqual(self.row("B03-001").status, t.IMPORTED)
+        self.assertEqual(self.row("B03-002").status, "")
+
     def test_new_unit_review_then_approved(self):
         scoop = recipe("test-book-2026-p006-protein-shake", "Protein Shake", [ingredient(1, "scoop", "protein powder")])
         self.publish("B03-001", scoop)
