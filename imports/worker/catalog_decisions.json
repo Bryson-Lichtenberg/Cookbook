@@ -4,13 +4,32 @@
     "2% mozzarella": "different fat level from mozzarella cheese",
     "cheddar": "full-fat cheddar; reduced-fat and 2% cheddar are different products",
     "whey-casein protein powder": "unflavored; vanilla is a different product",
-    "ginger": "fresh ginger; ginger purée and ginger beer are different products"
+    "ginger": "fresh ginger; ginger purée and ginger beer are different products",
+    "protein powder": "generic; flavored protein powders are different products",
+    "sugar-free syrup": "generic; flavored sugar-free syrups are different products",
+    "dried thyme": "dried vs fresh herb, like dried parsley",
+    "ground mustard": "dry mustard powder, not prepared mustard",
+    "stevia sweetener": "form not stated; granulated and brown stevia are different products",
+    "bone broth": "generic; beef and chicken bone broth are different products",
+    "chipotle sauce": "not chipotle adobo sauce",
+    "fruit": "generic"
   },
   "approved_units": {},
   "aliases_added": {
     "brie": "brie cheese",
     "chipotle chile powder": "chipotle chili powder",
     "coleslaw mix": "coleslaw vegetable mix",
-    "plain bread crumb": "bread crumb"
+    "plain bread crumb": "bread crumb",
+    "flat cut brisket": "flat-cut beef brisket",
+    "skinless chicken breast": "chicken breast",
+    "granola": "granola cereal",
+    "fresh chive": "chive",
+    "raw honey": "honey",
+    "halloumi": "halloumi cheese",
+    "lavash": "lavash flatbread",
+    "pepper jack": "pepper jack cheese",
+    "granulated stevia": "granulated stevia sweetener",
+    "fine salt": "salt",
+    "fresh parsley": "parsley"
   }
 }
