@@ -1,0 +1,664 @@
+"""One import cycle over the tracker queue.
+
+Selection (never anything else):
+- "Importing" rows claimed by this worker (resume after a crash or a retryable error), or
+  claimed by another worker longer ago than claim_timeout_minutes;
+- "Ready for import" rows;
+- blank-status rows in a manifest-bridge batch whose MANIFEST.csv says validationResult=Pass and
+  qaStatus Ready or Review before cooking (Work's existing publication signal);
+- "Review needed" rows that were held only for a catalog decision, once the catalog or
+  catalog_decisions.json has changed since.
+
+Every job is verified before it is claimed: the JSON exists in Drive, its sha256 matches the
+manifest when the manifest lists it, and it passes the schema. Claims and results are written
+with a fresh read first, so a row changed by someone else in the meantime is left alone.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import logging
+import re
+import socket
+import urllib.error
+import urllib.parse
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import checks
+import import_recipe as ir
+import tracker as t
+import verify_import
+from backups import BackupError
+from google_api import GoogleError, NotFound
+
+OK_QA = ("Ready", "Review before cooking")
+TRANSIENT_HTTP = re.compile(r"HTTP (5\d\d|429)")
+DETAIL_LIMIT = 480
+
+
+class CycleAbort(Exception):
+    """Infrastructure problem: stop claiming, keep existing claims, retry next cycle."""
+
+
+@dataclass
+class Candidate:
+    row: t.Row
+    source: str  # ready | bridge | resume | recheck
+    expected: str
+    expected_claim: str = ""
+
+
+@dataclass
+class Prepared:
+    candidate: Candidate
+    file_id: str
+    sha: str
+    document: dict
+    manifest: dict | None
+    claim: str = ""
+
+    @property
+    def row(self) -> t.Row:
+        return self.candidate.row
+
+
+@dataclass
+class Outcome:
+    candidate: Candidate
+    status: str
+    detail: str
+    slug: str | None = None
+    mealie_id: str | None = None
+    sha: str | None = None
+    claimed: bool = False
+    claim: str = ""
+
+
+@dataclass
+class Report:
+    outcomes: list = field(default_factory=list)
+    deferred: list = field(default_factory=list)
+    conflicts: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+    aborted: str | None = None
+
+    def counts(self) -> dict:
+        result: dict[str, int] = {}
+        for o in self.outcomes:
+            result[o.status] = result.get(o.status, 0) + 1
+        return result
+
+    def summary(self) -> str:
+        parts = [f"{n} {s}" for s, n in sorted(self.counts().items())]
+        parts += [f"{len(self.deferred)} deferred", f"{len(self.conflicts)} conflicts"]
+        text = "cycle: " + ", ".join(parts)
+        return text + (f"; aborted: {self.aborted}" if self.aborted else "")
+
+
+def is_transient(exc: BaseException) -> bool:
+    if isinstance(exc, GoogleError):
+        return exc.transient
+    if isinstance(exc, ir.ImportError):
+        return bool(TRANSIENT_HTTP.search(str(exc)))
+    return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, socket.timeout))
+
+
+def short(items: list[str], limit: int = 6) -> str:
+    shown = ", ".join(items[:limit])
+    return shown + (f" (+{len(items) - limit} more)" if len(items) > limit else "")
+
+
+def parse_claim(value: str) -> tuple[str, datetime | None]:
+    parts = [p.strip() for p in value.split("|")]
+    try:
+        return parts[0], datetime.fromisoformat(parts[1])
+    except (IndexError, ValueError):
+        return parts[0] if parts else "", None
+
+
+class Manifests:
+    """MANIFEST.csv per Drive folder, read once per cycle."""
+
+    def __init__(self, drive, conversion_folder_id: str):
+        self.drive = drive
+        self.conversion_folder_id = conversion_folder_id
+        self.by_folder: dict[str, dict] = {}
+        self.batch_folders: dict[str, str] | None = None
+
+    def for_folder(self, folder_id: str) -> dict:
+        if folder_id not in self.by_folder:
+            files = self.drive.list_children(folder_id, name="MANIFEST.csv")
+            entries = {}
+            if files:
+                text = self.drive.download(files[0]["id"]).decode("utf-8-sig")
+                for row in csv.DictReader(io.StringIO(text)):
+                    if row.get("recipeId"):
+                        entries[row["recipeId"].strip()] = {k: (v or "").strip() for k, v in row.items() if k}
+            self.by_folder[folder_id] = entries
+        return self.by_folder[folder_id]
+
+    def for_batch(self, batch: str) -> dict:
+        if self.batch_folders is None:
+            folders = self.drive.list_children(self.conversion_folder_id, folders_only=True)
+            self.batch_folders = {f["name"].replace("_", " ").strip().lower(): f["id"] for f in folders}
+        folder_id = self.batch_folders.get(batch.strip().lower())
+        return self.for_folder(folder_id) if folder_id else {}
+
+
+class Processor:
+    def __init__(
+        self,
+        *,
+        config: dict,
+        tracker: t.Tracker,
+        drive,
+        state,
+        mealie_factory,
+        backups,
+        decisions: checks.Decisions,
+        worker_id: str,
+        artifact_dir: Path,
+        notify=None,
+        now=None,
+        hooks: dict | None = None,
+        log: logging.Logger | None = None,
+    ):
+        self.config = config
+        self.tracker = tracker
+        self.drive = drive
+        self.state = state
+        self.mealie_factory = mealie_factory
+        self.backups = backups
+        self.decisions = decisions
+        self.worker_id = worker_id
+        self.artifact_dir = artifact_dir
+        self.notify = notify or (lambda key, message: None)
+        self.now = now or (lambda: datetime.now().astimezone())
+        self.hooks = hooks or {}
+        self.log = log or logging.getLogger("import-worker")
+        self.client: ir.MealieClient | None = None
+        self.dry_run = False
+        self.report = Report()
+        self._fingerprint: str | None = None
+
+    # ----- cycle -------------------------------------------------------------------------
+
+    def run(self, only: set[str] | None = None, limit: int | None = None, dry_run: bool = False) -> Report:
+        self.dry_run = dry_run
+        self.report = Report()
+        self._fingerprint = None
+        try:
+            rows = self.tracker.load()
+        except GoogleError as exc:
+            self.notify("tracker", f"Cannot read the tracker: {exc}")
+            raise CycleAbort(f"tracker unreadable: {exc}") from exc
+        missing = self.tracker.missing_worker_columns()
+        if missing:
+            raise CycleAbort(f"tracker lacks worker columns {', '.join(missing)}; run: worker.py init-tracker --apply")
+        self.client = self.mealie_factory()
+        try:
+            self.client.call("GET", "/api/users/self")
+        except Exception as exc:  # noqa: BLE001 - any failure here means Mealie is unusable
+            self.notify("mealie", f"Mealie is not reachable: {exc}")
+            raise CycleAbort(f"Mealie unreachable: {exc}") from exc
+        manifests = Manifests(self.drive, self.config["conversion_folder_id"])
+        candidates = self.select(rows, manifests, only)
+        cap = min(limit or self.config["max_recipes_per_cycle"], self.config["max_recipes_per_cycle"])
+        candidates = candidates[:cap]
+        size = max(1, int(self.config["group_size"]))
+        try:
+            for start in range(0, len(candidates), size):
+                self.run_group(candidates[start : start + size], manifests)
+        except CycleAbort as exc:
+            self.report.aborted = str(exc)
+        if not dry_run and not self.report.aborted:
+            self.publish_catalog()
+        return self.report
+
+    def publish_catalog(self) -> None:
+        """Keep the tracker's Mealie Foods tab in step with the catalog so Work can reuse
+        existing food names instead of creating near-duplicates."""
+        try:
+            client = self.mealie_factory()
+            items, page = [], 1
+            while True:
+                data = client.call("GET", "/api/foods", query={"page": page, "perPage": 500})
+                items.extend(ir.items_of(data))
+                if page >= int(data.get("total_pages") or 1):
+                    break
+                page += 1
+            rows = []
+            for food in items:
+                also = {a.get("name") for a in food.get("aliases") or [] if isinstance(a, dict) and a.get("name")}
+                if food.get("pluralName"):
+                    also.add(food["pluralName"])
+                rows.append([food["name"], ", ".join(sorted(also, key=str.lower)), ""])
+            rows.sort(key=lambda r: r[0].lower())
+            fp = hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()[:16]
+            if self.state.get("catalog_tab_fp") == fp:
+                return
+            if rows:
+                rows[0][2] = self.now().strftime("%Y-%m-%d %H:%M")
+            self.tracker.publish_catalog(rows)
+            self.state.set("catalog_tab_fp", fp)
+        except (GoogleError, ir.ImportError) as exc:
+            self.report.warnings.append(f"Mealie Foods tab not refreshed: {exc}")
+
+    def select(self, rows: list[t.Row], manifests: Manifests, only: set[str] | None) -> list[Candidate]:
+        resume, ready, bridge, recheck = [], [], [], []
+        timeout = timedelta(minutes=self.config["claim_timeout_minutes"])
+        bridge_batches = {b.strip().lower() for b in self.config.get("manifest_bridge_batches") or []}
+        for row in rows:
+            if only and row.recipe_id not in only:
+                continue
+            status = row.status
+            if status == t.IMPORTING:
+                owner, claimed_at = parse_claim(row.get(t.CLAIM))
+                if owner == self.worker_id or claimed_at is None or self.now() - claimed_at > timeout:
+                    resume.append(Candidate(row, "resume", t.IMPORTING, row.get(t.CLAIM)))
+            elif status == t.READY:
+                ready.append(Candidate(row, "ready", t.READY))
+            elif status == "":
+                if row.get(t.BATCH).strip().lower() in bridge_batches and row.get(t.JSON_CREATED).lower() == "yes":
+                    try:
+                        entry = manifests.for_batch(row.get(t.BATCH)).get(row.recipe_id)
+                    except GoogleError as exc:
+                        self.report.warnings.append(f"manifest unavailable for {row.get(t.BATCH)}: {exc}")
+                        bridge_batches.discard(row.get(t.BATCH).strip().lower())
+                        continue
+                    if entry and entry.get("validationResult") == "Pass" and entry.get("qaStatus") in OK_QA:
+                        bridge.append(Candidate(row, "bridge", ""))
+            elif status == t.REVIEW:
+                job = self.state.job(row.recipe_id)
+                if job.get("review_kind") == "catalog" and job.get("catalog_fp") != self.fingerprint():
+                    recheck.append(Candidate(row, "recheck", t.REVIEW))
+            elif status not in t.STATUSES:
+                self.report.warnings.append(f"{row.recipe_id}: unknown Import status {status!r} left untouched")
+        return resume + ready + bridge + recheck
+
+    def fingerprint(self) -> str:
+        if self._fingerprint is None:
+            self._fingerprint = checks.catalog_fingerprint(self.client, self.decisions)
+        return self._fingerprint
+
+    def run_group(self, group: list[Candidate], manifests: Manifests) -> None:
+        prepared, early = [], []
+        for candidate in group:
+            try:
+                result = self.prepare(candidate, manifests)
+            except GoogleError as exc:
+                if exc.transient:
+                    raise CycleAbort(f"Google Drive unavailable: {exc}") from exc
+                result = self.missing_or_unreadable(candidate, f"Drive refused the artifact: {exc}")
+            if isinstance(result, Prepared):
+                prepared.append(result)
+            elif isinstance(result, Outcome):
+                early.append(result)
+        self.write(early)
+        claimed = self.claim(prepared)
+        outcomes = []
+        for index, item in enumerate(claimed):
+            try:
+                outcomes.append(self.process(item))
+            except CycleAbort as exc:
+                for waiting in claimed[index:]:
+                    outcomes.append(
+                        Outcome(waiting.candidate, t.IMPORTING, f"Waiting to retry: {exc}", claimed=True, claim=waiting.claim)
+                    )
+                self.write(outcomes)
+                raise
+        self.write(outcomes)
+
+    # ----- before the claim --------------------------------------------------------------
+
+    def prepare(self, candidate: Candidate, manifests: Manifests):
+        row = candidate.row
+        file_id = row.file_id
+        if not file_id:
+            return self.missing_or_unreadable(candidate, "no Drive link in 'JSON artifact link'")
+        try:
+            meta = self.drive.metadata(file_id)
+        except NotFound:
+            return self.missing_or_unreadable(candidate, f"JSON artifact {file_id} not found in Drive")
+        if meta.get("trashed"):
+            return self.missing_or_unreadable(candidate, f"JSON artifact {file_id} is in the Drive trash")
+        parents = meta.get("parents") or []
+        entry = manifests.for_folder(parents[0]).get(row.recipe_id) if parents else None
+        expected = (entry or {}).get("sha256") or None
+        drive_sha = meta.get("sha256Checksum")
+        if expected and drive_sha and expected != drive_sha:
+            return self.pending(candidate, "the JSON in Drive does not match the sha256 in MANIFEST.csv")
+        raw = self.artifact(file_id, drive_sha)
+        sha = hashlib.sha256(raw).hexdigest()
+        if drive_sha and sha != drive_sha:
+            self.report.deferred.append(f"{row.recipe_id}: download did not match Drive's checksum")
+            return None
+        if expected and sha != expected:
+            return self.pending(candidate, "the JSON in Drive does not match the sha256 in MANIFEST.csv")
+        self.state.delete(f"pending:{row.recipe_id}")
+        self.state.delete(f"missing:{row.recipe_id}")
+        document, errors = checks.validate_bytes(raw)
+        if errors:
+            return Outcome(candidate, t.FAILED, "JSON fails mealie_import.schema.json v1.1: " + "; ".join(errors), sha=sha)
+        record_id = document["extras"]["importRecordId"]
+        if entry and entry.get("importRecordId") and entry["importRecordId"] != record_id:
+            return Outcome(
+                candidate,
+                t.FAILED,
+                f"artifact importRecordId {record_id!r} differs from MANIFEST.csv {entry['importRecordId']!r}; wrong file linked?",
+                sha=sha,
+            )
+        if entry and (entry.get("validationResult") != "Pass" or entry.get("qaStatus") not in OK_QA):
+            return Outcome(
+                candidate,
+                t.REVIEW,
+                f"MANIFEST.csv marks this recipe {entry.get('qaStatus') or '?'} / {entry.get('validationResult') or '?'}; not imported",
+                sha=sha,
+            )
+        if candidate.source == "recheck":
+            plan = checks.plan(self.client, document, self.decisions)
+            if plan.review:
+                fp = checks.catalog_fingerprint(self.client, self.decisions)
+                self.state.save_job(row.recipe_id, review_kind=plan.review_kind, catalog_fp=fp)
+                self.report.deferred.append(f"{row.recipe_id}: still waiting for a catalog decision")
+                return None
+        return Prepared(candidate, file_id, sha, document, entry)
+
+    def artifact(self, file_id: str, drive_sha: str | None) -> bytes:
+        cached = self.artifact_dir / f"{file_id}-{drive_sha}.json" if drive_sha else None
+        if cached and cached.is_file():
+            return cached.read_bytes()
+        raw = self.drive.download(file_id)
+        if drive_sha and hashlib.sha256(raw).hexdigest() == drive_sha:
+            self.artifact_dir.mkdir(parents=True, exist_ok=True)
+            cached.write_bytes(raw)
+        return raw
+
+    def pending(self, candidate: Candidate, reason: str):
+        """Work may still be publishing; fail only if the problem persists past the grace period."""
+        return self._grace(candidate, reason, "pending")
+
+    def missing_or_unreadable(self, candidate: Candidate, reason: str):
+        return self._grace(candidate, reason, "missing")
+
+    def _grace(self, candidate: Candidate, reason: str, kind: str):
+        key = f"{kind}:{candidate.row.recipe_id}"
+        first = self.state.get(key)
+        now = self.now()
+        if candidate.source == "bridge":
+            self.report.deferred.append(f"{candidate.row.recipe_id}: {reason}")
+            return None
+        if not first:
+            self.state.set(key, now.isoformat())
+            first = now.isoformat()
+        waited = now - datetime.fromisoformat(first)
+        if waited < timedelta(minutes=self.config["missing_artifact_grace_minutes"]):
+            self.report.deferred.append(f"{candidate.row.recipe_id}: {reason} (waiting)")
+            return None
+        self.state.delete(key)
+        return Outcome(candidate, t.FAILED, f"{reason} for {int(waited.total_seconds() // 60)} minutes")
+
+    def claim(self, prepared: list[Prepared]) -> list[Prepared]:
+        if not prepared:
+            return []
+        if self.dry_run:
+            for item in prepared:
+                item.claim = "(dry run)"
+            return prepared
+        stamp = self.now()
+        current = self.tracker.read_cells([p.row.number for p in prepared], (t.ID, t.STATUS, t.CLAIM))
+        updates, wanted = {}, []
+        for item in prepared:
+            cells = current[item.row.number]
+            if (
+                cells[t.ID] != item.row.recipe_id
+                or cells[t.STATUS] != item.candidate.expected
+                or (item.candidate.source == "resume" and cells[t.CLAIM] != item.candidate.expected_claim)
+            ):
+                self.report.conflicts.append(f"{item.row.recipe_id}: row changed before claim; skipped")
+                continue
+            job = self.state.job(item.row.recipe_id)
+            if item.candidate.source != "resume":
+                self.state.save_job(item.row.recipe_id, attempts=0)
+                job["attempts"] = 0
+            item.claim = f"{self.worker_id} | {stamp.isoformat(timespec='seconds')} | attempt {(job.get('attempts') or 0) + 1}"
+            updates[(item.row.number, t.STATUS)] = t.IMPORTING
+            updates[(item.row.number, t.CLAIM)] = item.claim
+            updates[(item.row.number, t.UPDATED)] = stamp.strftime("%Y-%m-%d %H:%M:%S")
+            wanted.append(item)
+        if not wanted:
+            return []
+        self.tracker.write(updates)
+        self.hook("after_claim", wanted)
+        confirm = self.tracker.read_cells([p.row.number for p in wanted], (t.STATUS, t.CLAIM))
+        claimed = []
+        for item in wanted:
+            cells = confirm[item.row.number]
+            if cells[t.STATUS] == t.IMPORTING and cells[t.CLAIM] == item.claim:
+                claimed.append(item)
+            else:
+                self.report.conflicts.append(f"{item.row.recipe_id}: claim overwritten by someone else; skipped")
+        return claimed
+
+    # ----- import ------------------------------------------------------------------------
+
+    def process(self, item: Prepared) -> Outcome:
+        rid = item.row.recipe_id
+        document = item.document
+        record_id = document["extras"]["importRecordId"]
+        client = self.client
+        job = self.state.job(rid)
+
+        if job.get("status") == "imported" and job.get("sha256") == item.sha and job.get("slug"):
+            recipe = self.get_recipe(job["slug"])
+            if recipe and (recipe.get("extras") or {}).get("importRecordId") == record_id:
+                if not verify_import.check(document, recipe, client):
+                    return self.imported(item, recipe, ["already imported from this exact JSON; readback passed"])
+
+        plan = checks.plan(client, document, self.decisions)
+        if plan.review:
+            messages = [f.message for f in plan.review]
+            text = short(messages, 3)
+            if plan.review_kind == "catalog":
+                text += ". Add a Mealie alias or record a decision; the worker retries on its own."
+                fp = checks.catalog_fingerprint(client, self.decisions)
+            else:
+                text += ". Fix the JSON, then set Ready for import."
+                fp = None
+            self.state.save_job(
+                rid, status="review", sha256=item.sha, import_record_id=record_id, review_kind=plan.review_kind, catalog_fp=fp, detail=text
+            )
+            return Outcome(item.candidate, t.REVIEW, text, sha=item.sha, claimed=True, claim=item.claim)
+
+        if self.dry_run:
+            extra = f"; new foods: {short(plan.new_foods)}" if plan.new_foods else ""
+            return Outcome(item.candidate, "Would import", f"checks passed{extra}", sha=item.sha, claimed=True, claim=item.claim)
+
+        try:
+            backup = self.backups.ensure(client, self.now())
+        except BackupError as exc:
+            self.notify("backup", str(exc))
+            raise CycleAbort(str(exc)) from exc
+        if backup:
+            self.log.info("backup: %s", backup)
+
+        attempts = (job.get("attempts") or 0) + 1
+        try:
+            hint, recovered = self.slug_hint(item, job)
+            self.state.save_job(rid, status="importing", sha256=item.sha, attempts=attempts, import_record_id=record_id)
+            recipe = ir.upsert(client, document, existing_slug=hint)
+            self.hook("after_upsert", item)
+            self.state.save_job(rid, status="imported_unverified", slug=recipe["slug"], mealie_id=recipe["id"])
+            fresh = client.call("GET", f"/api/recipes/{urllib.parse.quote(recipe['slug'])}")
+            problems = verify_import.check(document, fresh, client)
+        except Exception as exc:  # noqa: BLE001 - classified below
+            if not is_transient(exc):
+                if isinstance(exc, ir.ImportError):
+                    self.state.save_job(rid, status="failed", detail=str(exc)[:DETAIL_LIMIT])
+                    return Outcome(item.candidate, t.FAILED, f"Mealie rejected the import: {exc}", sha=item.sha, claimed=True, claim=item.claim)
+                raise
+            if not self.mealie_up():
+                raise CycleAbort(f"Mealie stopped responding: {exc}") from exc
+            if attempts >= self.config["max_attempts"]:
+                self.state.save_job(rid, status="failed", detail=str(exc)[:DETAIL_LIMIT])
+                return Outcome(
+                    item.candidate, t.FAILED, f"gave up after {attempts} attempts: {exc}", sha=item.sha, claimed=True, claim=item.claim
+                )
+            self.state.save_job(rid, status="retry", detail=str(exc)[:DETAIL_LIMIT])
+            return Outcome(
+                item.candidate,
+                t.IMPORTING,
+                f"Retry pending (attempt {attempts}/{self.config['max_attempts']}): {exc}",
+                sha=item.sha,
+                claimed=True,
+                claim=item.claim,
+            )
+        if problems:
+            self.state.save_job(rid, status="failed", detail="readback differs")
+            return Outcome(
+                item.candidate,
+                t.FAILED,
+                f"imported as {fresh['slug']} but readback differs: {short(problems, 3)}",
+                slug=fresh["slug"],
+                mealie_id=fresh["id"],
+                sha=item.sha,
+                claimed=True,
+                claim=item.claim,
+            )
+        self.state.save_job(rid, status="imported", review_kind=None, catalog_fp=None, detail=None)
+        notes = ["readback passed"]
+        if recovered:
+            notes.append("adopted a recipe left half-created by an interrupted run")
+        if plan.new_foods:
+            notes.append(f"new foods: {short(plan.new_foods)}")
+        if plan.new_units:
+            notes.append(f"new approved units: {short(plan.new_units)}")
+        return self.imported(item, fresh, notes)
+
+    def imported(self, item: Prepared, recipe: dict, notes: list[str]) -> Outcome:
+        self.state.save_job(item.row.recipe_id, status="imported", slug=recipe["slug"], mealie_id=recipe["id"], sha256=item.sha)
+        if (item.manifest or {}).get("qaStatus") == "Review before cooking":
+            notes = notes + ["Work QA: review before cooking"]
+        return Outcome(
+            item.candidate,
+            t.IMPORTED,
+            f"Imported {self.now().strftime('%Y-%m-%d %H:%M')}; " + "; ".join(notes),
+            slug=recipe["slug"],
+            mealie_id=recipe["id"],
+            sha=item.sha,
+            claimed=True,
+            claim=item.claim,
+        )
+
+    def slug_hint(self, item: Prepared, job: dict) -> tuple[str | None, bool]:
+        record_id = item.document["extras"]["importRecordId"]
+        for slug in (job.get("slug"), item.row.get(t.SLUG)):
+            if slug:
+                recipe = self.get_recipe(slug)
+                if recipe and (recipe.get("extras") or {}).get("importRecordId") == record_id:
+                    return slug, False
+        found = self.client.find_existing_slug(item.document["name"], record_id)
+        if found:
+            return found, False
+        if job.get("status") in ("importing", "retry"):
+            orphan = self.find_orphan(item.document["name"])
+            if orphan:
+                self.log.warning("%s: adopting half-created recipe %s", item.row.recipe_id, orphan)
+                return orphan, True
+        return None, False
+
+    def find_orphan(self, name: str) -> str | None:
+        """A recipe created by the importer's first POST whose update never ran: same name,
+        no importRecordId, no ingredients, no steps."""
+        page = self.client.call("GET", "/api/recipes", query={"search": name, "page": 1, "perPage": 50})
+        found = []
+        for summary in ir.items_of(page):
+            if (summary.get("name") or "").strip() != name.strip():
+                continue
+            recipe = self.get_recipe(summary["slug"])
+            if (
+                recipe
+                and not (recipe.get("extras") or {}).get("importRecordId")
+                and not recipe.get("recipeIngredient")
+                and not recipe.get("recipeInstructions")
+            ):
+                found.append(summary["slug"])
+        return found[0] if len(found) == 1 else None
+
+    def get_recipe(self, slug: str) -> dict | None:
+        try:
+            return self.client.call("GET", f"/api/recipes/{urllib.parse.quote(slug)}")
+        except ir.ImportError as exc:
+            if "HTTP 404" in str(exc):
+                return None
+            raise
+
+    def mealie_up(self) -> bool:
+        try:
+            self.client.call("GET", "/api/users/self")
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def hook(self, name: str, payload) -> None:
+        if name in self.hooks:
+            self.hooks[name](payload)
+
+    # ----- results -----------------------------------------------------------------------
+
+    def write(self, outcomes: list[Outcome]) -> None:
+        if not outcomes:
+            return
+        if self.dry_run:
+            self.report.outcomes.extend(outcomes)
+            return
+        current = self.tracker.read_cells([o.candidate.row.number for o in outcomes], (t.ID, t.STATUS, t.CLAIM))
+        stamp = self.now()
+        updates, log_rows, written = {}, [], []
+        for o in outcomes:
+            row = o.candidate.row
+            cells = current[row.number]
+            if o.claimed:
+                unchanged = cells[t.STATUS] == t.IMPORTING and cells[t.CLAIM] == o.claim
+            else:
+                unchanged = cells[t.STATUS] == o.candidate.expected
+            if cells[t.ID] != row.recipe_id or not unchanged:
+                message = f"{row.recipe_id}: row changed while processing; result {o.status!r} not written ({o.detail[:120]})"
+                self.report.conflicts.append(message)
+                self.state.event(stamp.isoformat(), row.recipe_id, "conflict", message)
+                continue
+            detail = o.detail if len(o.detail) <= DETAIL_LIMIT else o.detail[: DETAIL_LIMIT - 1] + "…"
+            updates[(row.number, t.STATUS)] = o.status
+            updates[(row.number, t.DETAIL)] = detail
+            updates[(row.number, t.UPDATED)] = stamp.strftime("%Y-%m-%d %H:%M:%S")
+            updates[(row.number, t.CLAIM)] = o.claim if o.status == t.IMPORTING else ""
+            if o.status == t.IMPORTED:
+                updates[(row.number, t.IMPORTED_FLAG)] = "Yes"
+                updates[(row.number, t.SLUG)] = o.slug or ""
+                updates[(row.number, t.MEALIE_ID)] = o.mealie_id or ""
+                updates[(row.number, t.SHA)] = o.sha or ""
+            log_rows.append(
+                [
+                    stamp.strftime("%Y-%m-%d %H:%M:%S"),
+                    row.recipe_id,
+                    row.get(t.NAME),
+                    row.get(t.BATCH),
+                    o.status,
+                    detail,
+                    o.slug or "",
+                    o.sha or "",
+                    self.worker_id,
+                ]
+            )
+            written.append(o)
+        self.tracker.write(updates)
+        self.tracker.append_log(log_rows)
+        for o in written:
+            self.state.event(stamp.isoformat(), o.candidate.row.recipe_id, o.status, o.detail)
+            self.log.info("%s %s: %s", o.candidate.row.recipe_id, o.status, o.detail)
+        self.report.outcomes.extend(written)

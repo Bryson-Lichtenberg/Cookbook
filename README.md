@@ -115,6 +115,45 @@ Do not switch the image to `:latest`. Before leaving `v3.30.0`:
 
 Never run `docker compose down -v`. That can delete volumes.
 
+## Import worker (tracker → Mealie)
+
+`imports/worker/` imports recipes that ChatGPT Work marks ready in the Recipe Migration Tracker. launchd runs `worker.py run-once` every 10 minutes and at login; no AI agent stays running. Each run only reads Drive, writes single tracker cells, and imports through `import_recipe.py`.
+
+**Queue.** Recipe Inventory columns Q–V belong to the worker: `Import status` (`Ready for import` → `Importing` → `Imported` / `Review needed` / `Failed`), `Import claim`, `Mealie recipe id`, `Import detail`, `Import updated`, `Imported JSON sha256`. Work sets only `Ready for import`. The worker also fills `Imported to Mealie?` and `Mealie slug`, appends every result to the `Import Log` tab, and keeps the `Mealie Foods` tab in step with the catalog. For batches listed in `manifest_bridge_batches` (Batch 03), a blank status plus a `MANIFEST.csv` row with `Pass` and `Ready` / `Review before cooking` also counts as ready.
+
+**Per recipe:** the JSON must exist in Drive and match the manifest sha256, then it is claimed, checked against the schema, and planned against the catalog. A Mealie admin backup and a SQLite snapshot are taken before the first write in a 2-hour window. The recipe is imported, and the result is read back and compared field by field. A new unit, a new food that looks like an existing one (`feta` next to `feta cheese`), or one food in two convertible units sends the recipe to `Review needed` instead. Catalog-only reviews retry by themselves once an alias or decision is added.
+
+**Restarts.** A file lock allows one worker. Each claim holds the worker id, and a local journal (`data/import-worker/state.db`) keeps the artifact hash and slug. A run killed at any point resumes as an update of the same recipe. Every tracker write re-reads the row first and skips it if someone else changed it.
+
+Setup (once):
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r imports/worker/requirements.txt
+mkdir -p ~/.config/cookbook-import-worker && chmod 700 ~/.config/cookbook-import-worker
+mv ~/Downloads/<key>.json ~/.config/cookbook-import-worker/service-account.json
+chmod 600 ~/.config/cookbook-import-worker/service-account.json
+.venv/bin/python imports/worker/worker.py check-access
+.venv/bin/python imports/worker/worker.py init-tracker            # preview
+.venv/bin/python imports/worker/worker.py init-tracker --apply
+.venv/bin/python imports/worker/worker.py run-once --dry-run
+.venv/bin/python imports/worker/worker.py run-once --limit 3
+.venv/bin/python imports/worker/worker.py install-service         # every 10 min; uninstall-service to stop
+```
+
+The service-account key needs the Google Sheets and Drive APIs enabled in its Cloud project. Share the tracker with its email as Editor and `_Mealie_Conversion` as Viewer. Settings are in `imports/worker/config.json`, and logs in `data/import-worker/logs/`.
+
+Day to day:
+
+```bash
+.venv/bin/python imports/worker/worker.py status
+.venv/bin/python imports/worker/worker.py decide-food "brie" --alias-of "brie cheese"   # catalog review
+.venv/bin/python imports/worker/worker.py decide-food "dark soy sauce" --distinct "different product"
+.venv/bin/python imports/worker/worker.py approve-unit "sprig" --reason "count unit"
+.venv/bin/python imports/worker/worker.py requeue SHL-PREP-106 --reason "fixed JSON"
+.venv/bin/python imports/worker/worker.py digest                  # Markdown for the handoff doc
+.venv/bin/python -m unittest discover -s imports/worker/tests     # tests
+```
+
 ## Not in this setup
 
 Purchased cookbook PDFs are not imported. Walmart ordering, cloud hosting, and Google Drive sync are later work. See `CURSOR_SETUP.md` for that roadmap and `SETUP_STATUS.md` for what was verified on this machine.

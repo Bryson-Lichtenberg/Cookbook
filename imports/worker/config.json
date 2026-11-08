@@ -1,0 +1,21 @@
+{
+  "spreadsheet_id": "1zIjrd16qmfFwslSqNlvUyYAQOR4T5pF64ziZS-apCZY",
+  "inventory_tab": "Recipe Inventory",
+  "log_tab": "Import Log",
+  "conversion_folder_id": "1hoUUskrCBQ-LtOPjMp32tGXXMndG8ycm",
+  "manifest_bridge_batches": ["Batch 03"],
+  "mealie_base_url": "http://127.0.0.1:9925",
+  "credentials_path": "~/.config/cookbook-import-worker/service-account.json",
+  "state_dir": "data/import-worker",
+  "interval_minutes": 10,
+  "max_recipes_per_cycle": 40,
+  "group_size": 10,
+  "max_attempts": 3,
+  "claim_timeout_minutes": 60,
+  "missing_artifact_grace_minutes": 30,
+  "backup_min_interval_hours": 2,
+  "keep_sqlite_snapshots": 20,
+  "keep_mealie_backups": 5,
+  "cycle_timeout_minutes": 45,
+  "notify": true
+}

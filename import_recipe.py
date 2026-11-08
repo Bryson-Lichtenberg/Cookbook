@@ -456,11 +456,12 @@ def organizers(items: list[dict] | None) -> list[dict]:
     return [{"name": item["name"].strip()} for item in items or []]
 
 
-def upsert(client: MealieClient, document: dict) -> dict:
+def upsert(client: MealieClient, document: dict, existing_slug: str | None = None) -> dict:
+    """Create or update the recipe. existing_slug, when given, is updated instead of searching by name."""
     ingredients = build_ingredients(client, document)
     instructions = build_instructions(document)
     record_id = document["extras"]["importRecordId"]
-    slug = client.find_existing_slug(document["name"], record_id)
+    slug = existing_slug or client.find_existing_slug(document["name"], record_id)
     if slug is None:
         created = client.call("POST", "/api/recipes", {"name": document["name"].strip()})
         if not isinstance(created, str) or not created:
