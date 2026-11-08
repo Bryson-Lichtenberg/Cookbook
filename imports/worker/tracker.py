@@ -185,7 +185,7 @@ class Tracker:
                     }
                 )
         status_index = self.columns.get(STATUS, start + missing.index(STATUS) if STATUS in missing else None)
-        actions.append(f"dropdown with {len(STATUSES)} statuses on {column_letter(status_index)}2:{column_letter(status_index)}")
+        actions.append(f"(re)apply dropdown with {len(STATUSES)} statuses on {column_letter(status_index)}2:{column_letter(status_index)}")
         validation = {
             "setDataValidation": {
                 "range": {

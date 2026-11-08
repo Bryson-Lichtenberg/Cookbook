@@ -1,5 +1,8 @@
 {
   "version": 1,
   "distinct_foods": {},
-  "approved_units": {}
+  "approved_units": {},
+  "aliases_added": {
+    "brie": "brie cheese"
+  }
 }
