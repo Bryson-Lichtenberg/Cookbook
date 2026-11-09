@@ -32,9 +32,13 @@ services:
         required: true
     environment:
       MEALIE_URL: "http://mealie:9000"
+      MEALIE_PUBLIC_URL: "${MEALIE_BASE_URL:-http://localhost:9925}"
+      STATE_DIR: "/app/state"
       HOST: "0.0.0.0"
       PORT: "9926"
       TZ: "America/Denver"
+    volumes:
+      - ./data/walmart-companion:/app/state
     deploy:
       resources:
         limits:

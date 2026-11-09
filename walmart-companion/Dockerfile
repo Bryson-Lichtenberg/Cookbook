@@ -14,6 +14,7 @@ COPY package.json ./
 COPY shared ./shared
 COPY server ./server
 COPY --from=build /app/dist ./dist
+RUN mkdir -p /app/state && chown node:node /app/state
 USER node
 EXPOSE 9926
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

@@ -42,20 +42,16 @@ function parseConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerConfig }
     return { ok: false, message: 'COMPANION_SESSION_SECRET must be at least 32 characters' };
   }
 
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(mealieUrl);
-  } catch {
-    return { ok: false, message: 'MEALIE_URL must be an absolute http(s) URL' };
+  const mealie = normalizeHttpUrl(mealieUrl, 'MEALIE_URL');
+  if (!mealie.ok) return mealie;
+
+  let mealiePublicUrl: string | undefined;
+  const publicRaw = env.MEALIE_PUBLIC_URL;
+  if (publicRaw !== undefined && publicRaw.trim() !== '') {
+    const parsedPublic = normalizeHttpUrl(publicRaw, 'MEALIE_PUBLIC_URL');
+    if (!parsedPublic.ok) return parsedPublic;
+    mealiePublicUrl = parsedPublic.url;
   }
-  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-    return { ok: false, message: 'MEALIE_URL must be an absolute http(s) URL' };
-  }
-  parsedUrl.username = '';
-  parsedUrl.password = '';
-  parsedUrl.search = '';
-  parsedUrl.hash = '';
-  const normalizedUrl = parsedUrl.toString().replace(/\/+$/, '');
 
   const port = parsePort(env.PORT);
   if (!port.ok) return port;
@@ -66,19 +62,44 @@ function parseConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerConfig }
     env.STATIC_DIR === undefined || env.STATIC_DIR.trim() === ''
       ? fileURLToPath(new URL('../dist/', import.meta.url))
       : path.resolve(env.STATIC_DIR);
+  const stateDir =
+    env.STATE_DIR === undefined || env.STATE_DIR.trim() === ''
+      ? path.resolve(fileURLToPath(new URL('../state/', import.meta.url)))
+      : path.resolve(env.STATE_DIR);
 
   return {
     ok: true,
     config: {
-      mealieUrl: normalizedUrl,
+      mealieUrl: mealie.url,
       mealieToken,
       passcode,
       sessionSecret,
       staticDir,
+      stateDir,
+      ...(mealiePublicUrl ? { mealiePublicUrl } : {}),
+      recipeIndexTtlMs: 15_000,
+      mealieWriteTimeoutMs: 30_000,
       host,
       port: port.port,
     },
   };
+}
+
+function normalizeHttpUrl(raw: string, name: string): { ok: true; url: string } | { ok: false; message: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return { ok: false, message: `${name} must be an absolute http(s) URL` };
+  }
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.host === '') {
+    return { ok: false, message: `${name} must be an absolute http(s) URL` };
+  }
+  parsed.username = '';
+  parsed.password = '';
+  parsed.search = '';
+  parsed.hash = '';
+  return { ok: true, url: parsed.toString().replace(/\/+$/, '') };
 }
 
 function parsePort(raw: string | undefined): { ok: true; port: number } | { ok: false; message: string } {

@@ -16,6 +16,9 @@ const API_ERROR_CODES = [
   'bad_request',
   'not_found',
   'list_not_found',
+  'recipe_not_found',
+  'plan_empty',
+  'grocery_list_gone',
   'method_not_allowed',
   'forbidden_origin',
   'mealie_auth_failed',
@@ -31,6 +34,9 @@ const API_TEXT: Record<ApiErrorCode, string> = {
   bad_request: 'That request was not valid.',
   not_found: 'That could not be found.',
   list_not_found: 'That shopping list was not found.',
+  recipe_not_found: 'That recipe is no longer in Mealie.',
+  plan_empty: 'Add at least one meal to the plan first.',
+  grocery_list_gone: 'The grocery list for this plan was deleted in Mealie.',
   method_not_allowed: 'That action is not allowed.',
   forbidden_origin: 'The request was blocked because the page origin does not match.',
   mealie_auth_failed: 'Mealie refused the server credentials. Check the companion server setup.',
@@ -83,7 +89,7 @@ export function isOffline(error: unknown): boolean {
   return error instanceof ClientError && (error.kind === 'network' || error.kind === 'mealie_unavailable');
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -118,7 +124,7 @@ function messageFor(kind: ClientErrorKind, serverMessage?: string, retryAfterSec
   return `${base} (${extra})`;
 }
 
-async function request(path: string, init?: RequestInit): Promise<unknown> {
+export async function request(path: string, init?: RequestInit): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(path, {

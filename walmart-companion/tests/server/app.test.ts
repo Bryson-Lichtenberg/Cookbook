@@ -159,6 +159,7 @@ async function withApp(
 
   const ownsStatic = options.staticDir === undefined;
   const staticDir = options.staticDir ?? (await mkdtemp(path.join(os.tmpdir(), 'wc-empty-')));
+  const stateDir = await mkdtemp(path.join(os.tmpdir(), 'wc-state-'));
   const passcode = options.passcode ?? PASS;
   const app = createApp({
     mealieUrl,
@@ -166,12 +167,13 @@ async function withApp(
     passcode,
     sessionSecret: SECRET,
     staticDir,
+    stateDir,
     now: options.now,
     mealieTimeoutMs: options.mealieTimeoutMs,
     log: (line) => logs.push(line),
   });
-  const url = await listen(app);
   try {
+    const url = await listen(app);
     await run({ url, logs, hits });
     expect(hits.every((hit) => hit.method === 'GET')).toBe(true);
     for (const hit of hits) {
@@ -186,6 +188,7 @@ async function withApp(
     await stop(app);
     if (fake) await stop(fake);
     if (ownsStatic) await rm(staticDir, { recursive: true, force: true });
+    await rm(stateDir, { recursive: true, force: true });
   }
 }
 

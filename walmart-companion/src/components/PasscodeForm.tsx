@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 
 type PasscodeFormProps = {
   busy: boolean;
@@ -8,6 +8,7 @@ type PasscodeFormProps = {
 
 export function PasscodeForm({ busy, error, onSubmit }: PasscodeFormProps) {
   const [passcode, setPasscode] = useState('');
+  const inputId = useId();
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -17,9 +18,9 @@ export function PasscodeForm({ busy, error, onSubmit }: PasscodeFormProps) {
   return (
     <form className="card stack" onSubmit={handleSubmit}>
       <div>
-        <label htmlFor="passcode">Passcode</label>
+        <label htmlFor={inputId}>Passcode</label>
         <input
-          id="passcode"
+          id={inputId}
           name="passcode"
           type="password"
           autoComplete="current-password"

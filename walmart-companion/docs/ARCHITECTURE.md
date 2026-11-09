@@ -14,7 +14,9 @@ Single-user, LAN-only helper that walks a Mealie shopping list one item at a tim
 | Mealie access | Dedicated long-lived API token, server env only | Token never reaches the browser |
 | LAN auth | Single passcode → HMAC-signed HttpOnly cookie | Mealie token sits behind the proxy, so LAN access needs a gate |
 | Session state | Browser `localStorage`, versioned, keyed by list ID | Plan v1; no server state to lose |
-| Mealie writes | None. Only `GET` requests to Mealie | Plan v1 |
+| Meal plan state | One JSON file, `STATE_DIR/meal-plan.json`, on a bind-mounted volume (`data/walmart-companion/`) | Shared by phone and desktop, survives restarts; smallest change that fits a single-user server with no database |
+| Recipe index | Server memory + `STATE_DIR/recipe-cache.json`, refreshed from Mealie at most every 15 s, full records re-fetched only when `updatedAt` changes | A cold full fetch of ~750 recipes takes ~14 s; a warm refresh is one summary request |
+| Mealie writes | Only: create a shopping list, add a recipe to a list, remove a recipe from a list (`POST /api/households/shopping/lists`, `…/{id}/recipe`, `…/{id}/recipe/{recipeId}`, `…/{id}/recipe/{recipeId}/delete`), and only from an explicit Build/Update tap. Never edits items, recipes or other lists | Mealie owns ingredient merging, units, notes and quantities |
 
 ## Installed Mealie API (v3.30.0, verified against local `/openapi.json`)
 
@@ -57,6 +59,46 @@ Auth details:
 
 Mealie error mapping: network failure, timeout (8 s), or Mealie 5xx gives `503 mealie_unavailable`. Mealie 401/403 gives `502 mealie_auth_failed` (server misconfiguration, not the shopper's fault). An unparseable or wrongly shaped body gives `502 mealie_bad_response`. Pagination is followed until `page >= total_pages`, with a hard stop at 50 pages.
 
+### Recipes and meal plan
+
+All routes below need the cookie (`401 unauthorized` otherwise) and map Mealie failures as above. Every request with a method other than `GET`/`HEAD` gets the `Origin` check. JSON bodies are limited to 16 KB; a non-JSON or wrongly shaped body gives `400 bad_request`. Recipe and list IDs in paths must be UUIDs (`400 bad_request`).
+
+| Route | Success | Notes |
+|---|---|---|
+| `GET /api/recipes` | `200 RecipeIndexResponse` | Gzipped when the client accepts gzip. Mealie down: the saved index with `stale: true`, or `503` when there is none. Recipes tagged `TEST` are left out. |
+| `GET /api/recipes/:slug` | `200 RecipeDetailResponse` | `404 recipe_not_found`. Slug: `[a-z0-9-]+`. |
+| `GET /api/recipe-images/:recipeId/:size?v=<image>` | `200` image bytes | `size` is `tiny`, `min` or `original` (Mealie `tiny-original.webp`, `min-original.webp`, `original.webp`). With `v`: `Cache-Control: private, max-age=31536000, immutable`; without: `private, max-age=300`. Mealie 404 → `404 not_found`. |
+| `GET /api/meal-plan` | `200 MealPlanResponse` | No Mealie call. |
+| `POST /api/meal-plan/recipes` body `AddPlanRecipeRequest` | `200 MealPlanResponse` | Appends; already present → unchanged plan. `404 recipe_not_found` when the index is loaded and lacks the ID. |
+| `PATCH /api/meal-plan/recipes/:recipeId` body `UpdatePlanRecipeRequest` | `200 MealPlanResponse` | `404 recipe_not_found` when not in the plan. |
+| `DELETE /api/meal-plan/recipes/:recipeId` | `200 MealPlanResponse` | Absent → unchanged plan. |
+| `PUT /api/meal-plan/order` body `ReorderPlanRequest` | `200 MealPlanResponse` | Must be a permutation of the plan's IDs, else `400`. |
+| `POST /api/meal-plan/reset` | `200 MealPlanResponse` | Archives the active plan (last 20 kept) and starts an empty one. The old Mealie list is untouched. |
+| `POST /api/meal-plan/grocery-list` body `GroceryListRequest` | `200 GroceryListResponse` | See below. `400 plan_empty`, `404 grocery_list_gone`. |
+
+Meal plan rules:
+
+- `scale` is the batch multiplier Mealie applies (`recipeIncrementQuantity`). Valid: finite, `0.1 ≤ scale ≤ 50`, stored rounded to 3 decimals; default 1.
+- `groceryStatus`: `none` without a link; `current` when the link's `entries` equal the plan's entries (same recipe IDs, same scales, order ignored); otherwise `outdated`.
+- All plan mutations and grocery builds run one at a time (a single in-process queue). The file is written atomically (temp file + rename) before the response.
+- Grocery build:
+  - `current` (any mode): `GET` the linked list. It exists → `action: 'unchanged'`, no writes, so a second tap never duplicates quantities. It is gone → behave like `create`.
+  - `none`, or `mode: 'create'`: create a list named `Meal Plan — YYYY-MM-DD` (server local date; ` (2)`, ` (3)`… when that name already exists), then one bulk `POST …/{id}/recipe` with every entry's `recipeId` and `recipeIncrementQuantity: scale`. Link it (`action: 'created'`). A previously linked list is left as it is.
+  - `outdated` with `mode: 'update'`: `GET` the linked list (`404 grocery_list_gone` if missing; the link is kept so the UI can offer Create). For every recipe in the plan or in the link's `entries`, take `have` = that recipe's `recipeQuantity` in Mealie's `recipeReferences` (0 when absent) and `want` = the plan scale (0 when removed). `want > have` → `POST …/recipe/{recipeId}` with `recipeIncrementQuantity: want − have`; `want < have` → `POST …/recipe/{recipeId}/delete` with `recipeDecrementQuantity: have − want`. Differences under 0.001 are skipped. Recipes on the list that are in neither set, and manually added items, are never touched (`action: 'updated'`).
+  - The link is saved as soon as a list is created, and its `entries` are rewritten after the recipe writes succeed, so a failure part-way leaves the plan `outdated` and a later Update converges on Mealie's real quantities.
+- Verified on Mealie v3.30.0 (2026-11-08, throwaway list): adding recipe A at 1.5 and B at 1 merged shared foods by food + unit (900 g chicken × 1.5 + 900 g = 2250 g) and recorded `recipeQuantity` 1.5 / 1 on the list's `recipeReferences`; `+0.5` made A 2.0; `delete` with 2 removed exactly A's share and its reference.
+
+Recipe mapping rules (server, deterministic):
+
+- `book`: `extras.sourceBookTitle` cut at the first `:` and with a trailing ` Cookbook` removed. `section`: `extras.sourceSection`. Display tags/sections fold case and a trailing `s` (`Dessert`/`Desserts` → `Desserts`).
+- `yield`: `recipeServings > 0` → `{ recipeServings, 'servings' }`; else `recipeYieldQuantity > 0` → `{ recipeYieldQuantity, recipeYield || 'items' }`; else absent.
+- Time: Mealie `totalTime`, else `prepTime` + `cookTime`, else a `Timing` note that starts with `Header cook time N(–M)? minutes|hours` (the cookbook's printed header). `totalMinutes` is the upper bound.
+- `nutrition`: `extras.nutritionBasis` (`per serving`, `per recipe`, else `unknown`), with `calories` and `proteinGrams` parsed from Mealie `nutrition` when they are plain numbers. Per-serving filters and sorts use only `basis: 'per serving'`. Nothing is recalculated.
+- Facets (`inferred: false` unless noted):
+  - `meal`: from section/tags — `Breakfast`; `Main` (Meals, Proteins, Burgers, Pasta & Rice Dishes, Pizza & Flatbreads, Pizzas & Breads, Sandwiches…, Burritos…, Chicken, Chicken Nuggets, Dinner, Lunch, Sushi & Spring Rolls, Crunch Wraps & Tacos, 500 Calorie Meal Prep, Meal Prep Dishes); `Dessert` (Desserts, Sundae Fun Day, Splendid Soft Serve, Crunchy Cereal Creations, Base Flavors, the Ninja Creami tag); `Snack` (Quick Snacks); `Sauce & side` (Sides, Low Cal Sauces, French Fries); `Drink` (Coffee, Smoothies & Drinks). Other sections (Recipes, Fan Favorites, Unique Twists, Miscellaneous) get no meal facet.
+  - `method`: Mealie tools `Slow Cooker`, `Air Fryer`, `Ninja Creami`, `Blender`, `Waffle Maker`, `Donut Pan`. Inferred from instruction text: `Oven` (preheat/bake/broil/oven), `Stovetop` (skillet/saucepan/stovetop/pot/simmer/boil/sauté/medium heat), `No-cook` (none of the heat words and no heat tool).
+  - `use`: `Meal prep` from the book (Stealth Health Meal Prep Cookbook, MEAL PREPPED) or section (500 Calorie Meal Prep, Meal Prep Dishes); `Quick` when `totalMinutes ≤ 30`; `High protein` when per-serving protein ≥ 35 g; `Freezer-friendly` inferred when instructions or notes mention storing in the freezer (not Ninja Creami pints).
+
 ## Item mapping rules (server)
 
 - `name`: trimmed `food.name` (`nameSource: 'food'`), else trimmed `note` (`'note'`), else `display` with a leading number and a directly following unit word for that item's unit stripped (`'display'`), else `"Unnamed item"` (`'fallback'`). Collapse internal whitespace. Never invent names.
@@ -92,10 +134,20 @@ Mealie error mapping: network failure, timeout (8 s), or Mealie 5xx gives `503 m
 - Carts: `https://www.walmart.com/cart`, `https://www.samsclub.com/cart`.
 - **Got it** is the shopper's self-report. The companion never claims to know cart state at either store.
 
+## Browse, Meal Plan, Shop (UI)
+
+- `App` is a tab shell with a bottom navigation bar: **Browse**, **Meal Plan** (count badge), **Shop**. Hash routes: `#/browse`, `#/plan`, `#/shop`, and a recipe preview overlay at `#/browse/r/<slug>` or `#/plan/r/<slug>`. Back/forward move between them. No hash → the last tab (`walmart-companion:v1:tab`), else Shop.
+- All three tabs stay mounted, so filters, search text, shelf positions and shopping progress survive tab switches; the shell saves and restores window scroll per tab. The recipe preview is a fixed overlay with its own scroll, so the page behind it keeps its place.
+- The Shop tab is the original shopping app (`ShopApp`), unchanged except for two props: a sign-in signal from the other tabs and a request to open a given list after a grocery build.
+- Plan changes are optimistic in the UI and reconciled with the server response; the plan is re-read when the tab becomes visible.
+
 ## File ownership
 
 | Path | Owner |
 |---|---|
 | `shared/**`, `docs/**`, `package.json`, `tsconfig*.json`, `vite.config.ts`, `vitest.config.ts`, `index.html`, `Dockerfile`, `README.md`, root `compose.yaml`, `.env*` | orchestrator |
-| `src/**`, `tests/ui/**` | `walmart-ui` worker |
+| `src/App.tsx`, `src/ShopApp.tsx`, `src/components/BottomNav.tsx`, `src/lib/api.ts`, `src/lib/routes.ts` | orchestrator (shell integration) |
+| `src/browse/**` | `walmart-ui` worker (Browse) |
+| `src/plan/**` | `walmart-ui` worker (Meal Plan) |
+| other `src/**`, `tests/ui/**` | `walmart-ui` worker |
 | `server/**`, `tests/server/**` | `mealie-adapter` worker |

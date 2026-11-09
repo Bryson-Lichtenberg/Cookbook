@@ -74,6 +74,10 @@ describe('loadConfig', () => {
     expect(path.resolve(result.config?.staticDir ?? '')).toBe(
       path.resolve(fileURLToPath(new URL('../../dist/', import.meta.url))),
     );
+    expect(result.config?.stateDir).toBe(path.resolve(fileURLToPath(new URL('../../state/', import.meta.url))));
+    expect(result.config?.mealiePublicUrl).toBeUndefined();
+    expect(result.config?.recipeIndexTtlMs).toBe(15_000);
+    expect(result.config?.mealieWriteTimeoutMs).toBe(30_000);
 
     const custom = capture(
       validEnv({
@@ -90,5 +94,27 @@ describe('loadConfig', () => {
       staticDir: path.resolve('public'),
     });
     expect(JSON.stringify(custom.config)).not.toContain('secretpass');
+  });
+
+  it('resolves STATE_DIR and normalizes MEALIE_PUBLIC_URL', () => {
+    const custom = capture(
+      validEnv({
+        STATE_DIR: 'data/walmart-companion',
+        MEALIE_PUBLIC_URL: 'https://user:public-secret@mealie.example/cook/',
+      }),
+    );
+    expect(custom.code).toBeUndefined();
+    expect(custom.config?.stateDir).toBe(path.resolve('data/walmart-companion'));
+    expect(custom.config?.mealiePublicUrl).toBe('https://mealie.example/cook');
+    expect(JSON.stringify(custom.config)).not.toContain('public-secret');
+
+    const blank = capture(validEnv({ MEALIE_PUBLIC_URL: '   ', STATE_DIR: '   ' }));
+    expect(blank.config?.mealiePublicUrl).toBeUndefined();
+    expect(blank.config?.stateDir).toBe(path.resolve(fileURLToPath(new URL('../../state/', import.meta.url))));
+
+    const bad = capture(validEnv({ MEALIE_PUBLIC_URL: 'ftp://secret-public.example/mealie' }));
+    expect(bad.code).toBe(1);
+    expect(bad.messages).toEqual(['MEALIE_PUBLIC_URL must be an absolute http(s) URL']);
+    expect(bad.messages.join('\n')).not.toContain('secret-public');
   });
 });

@@ -2,7 +2,7 @@ import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 
 const config = loadConfig();
-const server = createApp(config);
+const server = createApp({ ...config, warmRecipeIndex: true });
 
 server.on('error', (err: Error) => {
   console.error(err.message);
