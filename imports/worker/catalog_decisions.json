@@ -69,10 +69,28 @@
     "small low-carb flour tortilla": "FIT-V2-047 '1 small low carb wrap'; size distinct, as small low-calorie tortilla (Cursor (owner policy), 2026-11-07 20:27)",
     "lean steak tips": "FIT-V2-083 '900g Lean Steak Tips'; fat level differs from extra-lean steak tips (Cursor (owner policy), 2026-11-07 20:27)",
     "hot dog bun": "SHL-ORIG-023 plain 'Hot dog bun'; only existing is keto hot dog bun (Cursor (owner policy), 2026-11-07 20:27)",
-    "burrito tortilla": "SHL-ORIG-030 '6 burrito tortillas'; plain, existing are low-carb and protein burrito tortillas (Cursor (owner policy), 2026-11-07 20:38)"
+    "burrito tortilla": "SHL-ORIG-030 '6 burrito tortillas'; plain, existing are low-carb and protein burrito tortillas (Cursor (owner policy), 2026-11-07 20:38)",
+    "tallow": "CARN-030: source does not say beef tallow (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "crispy onion": "FIT-V2-025: not stated as crispy fried onion (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "anchovy": "FIT-V2-101 '2-3 anchovies'; form unspecified, not stated canned (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "ground turkey sausage": "TS-JFM-013: bulk ground sausage, not links (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "pickle relish": "TS-JFM-020/116, TS-FROZEN-018: generic relish, not sweet pickle relish (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "seasoning": "TS-JFM-041: generic placeholder (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "vegetable topping": "TS-JFM-041: generic, not mixed vegetable topping (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "velveeta shreds": "TS-JFM-068/069: variant unspecified, not cheddar shreds (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "lean ground beef": "TS-JFM-070: fat level unspecified (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "whey protein powder": "TS-JFM-073: unflavored whey, not a flavored or whey-casein product (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "brown sweetener": "TS-JFM-073/083: not stated stevia (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "vanilla whey protein powder": "TS-JFM-083: whey, not whey-casein (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "herb seasoning": "TS-JFM-130: not herb and garlic seasoning (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "96% lean chicken": "TS-JFM-138 '6oz. 96/4 chicken'; cut unspecified, not ground (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "powdered parmesan cheese": "TS-FROZEN-008: shaker-style powdered parmesan, like powdered peanut butter (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "queso blanco": "TS-SET1-009 '100 g queso blanco'; cheese, not queso blanco dip (Cursor (Grok triage, Opus approved), 2026-11-08 23:10)",
+    "whipped topping": "TS-JFM-073: fat level unspecified, not light whipped topping (Cursor (owner policy), 2026-11-08 23:15)"
   },
   "approved_units": {
-    "drop": "count unit for liquid sweetener drops (SHL-ORIG-107); no conversion, like slice/scoop"
+    "drop": "count unit for liquid sweetener drops (SHL-ORIG-107); no conversion, like slice/scoop",
+    "link": "count unit for sausage links (TS-JFM-095 '4 link hot italian chicken sausage'); no conversion, like slice/drop"
   },
   "aliases_added": {
     "brie": "brie cheese",
@@ -129,6 +147,17 @@
     "low-fat cream cheese": "light cream cheese",
     "canned diced tomato": "canned diced tomatoes",
     "andouille chicken sausage": "chicken andouille sausage",
-    "chipotle peppers in adobo": "chipotle in adobo"
+    "chipotle peppers in adobo": "chipotle in adobo",
+    "macaroni cheese powder": "macaroni and cheese powder",
+    "frozen french fry": "frozen french fries",
+    "red chili flakes": "chili flake",
+    "sharp cheddar cheese": "sharp cheddar",
+    "reduced-fat mexican cheese blend": "reduced-fat mexican blend cheese",
+    "chickpea shell pasta": "chickpea pasta shell",
+    "jarred sliced jalapeño": "jarred jalapeño",
+    "uncured zero-sugar bacon": "uncured no-sugar bacon",
+    "shredded lettuce": "lettuce",
+    "fat-free shredded cheese": "fat-free cheese",
+    "tater tot": "tater tots"
   }
 }
