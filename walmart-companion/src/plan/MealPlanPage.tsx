@@ -211,6 +211,7 @@ export function MealPlanPage({
   onOpenRecipe,
   onBrowse,
   onShopList,
+  onListDeleted,
 }: {
   mealPlan: MealPlanState;
   recipesById: ReadonlyMap<string, RecipeSummary>;
@@ -218,6 +219,7 @@ export function MealPlanPage({
   onOpenRecipe: (recipe: RecipeSummary) => void;
   onBrowse: () => void;
   onShopList: (list: { id: string; name: string }) => void;
+  onListDeleted?: (listId: string) => void;
 }): JSX.Element {
   const [confirm, setConfirm] = useState<'create' | 'reset' | null>(null);
   const [busy, setBusy] = useState<'build' | 'reset' | null>(null);
@@ -271,14 +273,22 @@ export function MealPlanPage({
     }
   }
 
-  async function runReset() {
+  function cancelReset() {
+    setConfirm(null);
+    setResetError(null);
+  }
+
+  async function runReset(deleteGroceryList: boolean) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy('reset');
     setResetError(null);
     try {
-      await mealPlan.reset();
+      const response = deleteGroceryList
+        ? await mealPlan.reset({ deleteGroceryList: true })
+        : await mealPlan.reset();
       setConfirm(null);
+      if (deleteGroceryList && response.deletedList) onListDeleted?.(response.deletedList.id);
     } catch (caught) {
       setResetError(caught);
     } finally {
@@ -385,8 +395,6 @@ export function MealPlanPage({
     </p>
   ) : null;
 
-  const countLabel = countNoun(entries.length, 'meal', 'meals');
-
   return (
     <div className={entries.length > 0 ? 'mp-page mp-has-bar' : 'mp-page'}>
       <header className="mp-top">
@@ -451,22 +459,27 @@ export function MealPlanPage({
               {confirm === 'reset' ? (
                 <div className="mp-confirm">
                   <p>
-                    {`Start a new meal plan? Your current ${countLabel} will be archived. Any Mealie grocery list stays as it is.`}
+                    {link
+                      ? `This empties your Meal Plan and deletes “${link.listName}” from Mealie, including anything you added to that list by hand.`
+                      : 'This empties your Meal Plan.'}
                   </p>
                   {resetError ? <p className="mp-alert" role="alert">{explainError(resetError)}</p> : null}
-                  <button type="button" className="mp-primary" disabled={locked} onClick={() => void runReset()}>
-                    Start new plan
-                  </button>
-                  <button
-                    type="button"
-                    className="mp-secondary"
-                    disabled={locked}
-                    onClick={() => {
-                      setConfirm(null);
-                      setResetError(null);
-                    }}
-                  >
-                    Keep this plan
+                  {link ? (
+                    <button type="button" className="mp-danger" disabled={locked} onClick={() => void runReset(true)}>
+                      Clear plan and list
+                    </button>
+                  ) : (
+                    <button type="button" className="mp-danger" disabled={locked} onClick={() => void runReset(false)}>
+                      Clear Meal Plan
+                    </button>
+                  )}
+                  {link ? (
+                    <button type="button" className="mp-secondary" disabled={locked} onClick={() => void runReset(false)}>
+                      Keep the list
+                    </button>
+                  ) : null}
+                  <button type="button" className="mp-secondary" disabled={locked} onClick={cancelReset}>
+                    Cancel
                   </button>
                 </div>
               ) : (
@@ -479,7 +492,7 @@ export function MealPlanPage({
                     setResetError(null);
                   }}
                 >
-                  Start New Meal Plan
+                  Clear Meal Plan
                 </button>
               )}
             </div>

@@ -26,6 +26,15 @@ export function loadSession(listId: string): BrowserSession | null {
   }
 }
 
+export function deleteSession(listId: string): void {
+  try {
+    localStorage.removeItem(sessionStorageKey(listId));
+    if (localStorage.getItem(LAST_LIST_KEY) === listId) localStorage.removeItem(LAST_LIST_KEY);
+  } catch {
+    // Private mode can throw on storage access.
+  }
+}
+
 export function loadLastSession(): BrowserSession | null {
   try {
     const listId = localStorage.getItem(LAST_LIST_KEY);

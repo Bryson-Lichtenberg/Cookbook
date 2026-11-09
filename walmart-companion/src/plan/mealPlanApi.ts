@@ -8,6 +8,8 @@ import type {
   MealPlanEntry,
   MealPlanResponse,
   ReorderPlanRequest,
+  ResetPlanRequest,
+  ResetPlanResponse,
   UpdatePlanRecipeRequest,
 } from '../../shared/types.ts';
 import { ClientError, isRecord, request, UNEXPECTED_RESPONSE_TEXT } from '../lib/api.ts';
@@ -108,6 +110,20 @@ function parseGroceryListResponse(value: unknown): GroceryListResponse | null {
   };
 }
 
+function parseDeletedList(value: unknown): { id: string; name: string } | null {
+  if (!isRecord(value) || !isText(value.id) || !isText(value.name)) return null;
+  return { id: value.id, name: value.name };
+}
+
+function parseResetPlanResponse(value: unknown): ResetPlanResponse | null {
+  const base = parseMealPlanResponse(value);
+  if (!base || !isRecord(value)) return null;
+  if (value.deletedList === undefined) return base;
+  const deletedList = parseDeletedList(value.deletedList);
+  if (!deletedList) return null;
+  return { ...base, deletedList };
+}
+
 function badResponse(): ClientError {
   return new ClientError('bad_response', UNEXPECTED_RESPONSE_TEXT, 200);
 }
@@ -167,8 +183,16 @@ export function reorderPlan(recipeIds: string[]): Promise<MealPlanResponse> {
   });
 }
 
-export function resetPlan(): Promise<MealPlanResponse> {
-  return readMealPlan('/api/meal-plan/reset', { method: 'POST' });
+export async function resetPlan(options?: { deleteGroceryList?: boolean }): Promise<ResetPlanResponse> {
+  const init: RequestInit = { method: 'POST' };
+  if (options?.deleteGroceryList) {
+    const payload: ResetPlanRequest = { deleteGroceryList: true };
+    init.body = JSON.stringify(payload);
+  }
+  const body = await request('/api/meal-plan/reset', init);
+  const parsed = parseResetPlanResponse(body);
+  if (!parsed) throw badResponse();
+  return parsed;
 }
 
 export async function buildGroceryList(mode: 'create' | 'update'): Promise<GroceryListResponse> {

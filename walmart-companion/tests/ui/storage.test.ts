@@ -1,6 +1,6 @@
 import type { ShoppingItem } from '../../shared/types.ts';
 import { applyMerge, applyStatus, createSession, markSearched, setSearchOverride } from '../../src/lib/shoppingSession.ts';
-import { LAST_LIST_KEY, loadSession, saveSession, sessionStorageKey } from '../../src/lib/storage.ts';
+import { deleteSession, LAST_LIST_KEY, loadSession, saveSession, sessionStorageKey } from '../../src/lib/storage.ts';
 
 const item = (id: string, name: string): ShoppingItem => ({
   id,
@@ -47,6 +47,17 @@ describe('session storage', () => {
     saveSession(session);
     expect(loadSession('list-9')).toEqual(session);
     expect(localStorage.getItem(LAST_LIST_KEY)).toBe('list-9');
+
+    const other = { ...session, listId: 'list-2', listName: 'Other' };
+    saveSession(other);
+    deleteSession('list-9');
+    expect(loadSession('list-9')).toBeNull();
+    expect(localStorage.getItem(LAST_LIST_KEY)).toBe('list-2');
+    expect(loadSession('list-2')).toEqual(other);
+
+    deleteSession('list-2');
+    expect(loadSession('list-2')).toBeNull();
+    expect(localStorage.getItem(LAST_LIST_KEY)).toBeNull();
   });
 
   it('ignores corrupt JSON and an unknown version without deleting other keys', () => {

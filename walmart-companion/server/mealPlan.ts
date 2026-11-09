@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
-import type { GroceryListResponse, GroceryStatus, MealPlan, MealPlanResponse } from '../shared/types.ts';
+import type { GroceryListResponse, GroceryStatus, MealPlan, MealPlanResponse, ResetPlanResponse } from '../shared/types.ts';
 import { ApiResponseError } from './errors.ts';
 import { writeJsonAtomic } from './jsonFile.ts';
 import { isMealieError, type MealieClient } from './mealie.ts';
@@ -25,7 +25,7 @@ export type MealPlanService = {
   update: (recipeId: string, body: unknown) => Promise<MealPlanResponse>;
   remove: (recipeId: string) => Promise<MealPlanResponse>;
   reorder: (body: unknown) => Promise<MealPlanResponse>;
-  reset: () => Promise<MealPlanResponse>;
+  reset: (body: unknown) => Promise<ResetPlanResponse>;
   grocery: (body: unknown) => Promise<GroceryListResponse>;
 };
 
@@ -178,15 +178,24 @@ export function createMealPlan(options: {
     });
   }
 
-  async function reset(): Promise<MealPlanResponse> {
+  async function reset(body: unknown): Promise<ResetPlanResponse> {
     return enqueue(async () => {
+      const deleteList = readReset(body);
       const current = ensureState();
       if (current.active.entries.length === 0 && !current.active.groceryList) return snapshot(current);
+      const link = current.active.groceryList;
+      let deletedList: ResetPlanResponse['deletedList'];
+      if (deleteList && link) {
+        await options.mealie.deleteShoppingList(link.listId);
+        deletedList = { id: link.listId, name: link.listName };
+      }
       current.archive.unshift(structuredClone(current.active));
       if (current.archive.length > ARCHIVE_LIMIT) current.archive.length = ARCHIVE_LIMIT;
       current.active = emptyPlan();
       await persist(current);
-      return snapshot(current);
+      const snap = snapshot(current);
+      if (!deletedList) return snap;
+      return { ...snap, deletedList };
     });
   }
 
@@ -350,6 +359,16 @@ function readReorder(body: unknown): string[] {
     ids.push(id.toLowerCase());
   }
   return ids;
+}
+
+function readReset(body: unknown): boolean {
+  if (body === undefined) return false;
+  if (!isRecord(body)) throw new ApiResponseError('bad_request', 400, 'Expected a JSON object');
+  if (body.deleteGroceryList === undefined) return false;
+  if (typeof body.deleteGroceryList !== 'boolean') {
+    throw new ApiResponseError('bad_request', 400, 'Expected deleteGroceryList to be a boolean');
+  }
+  return body.deleteGroceryList;
 }
 
 function readMode(body: unknown): 'create' | 'update' {

@@ -10,7 +10,7 @@ import { explainError, login } from './lib/api.ts';
 import { initialRoute, parseRoute, routeHash, saveLastTab, type Route, type Tab } from './lib/routes.ts';
 import { MealPlanPage } from './plan/MealPlanPage.tsx';
 import { useMealPlan } from './plan/useMealPlan.ts';
-import { ShopApp, type OpenListRequest } from './ShopApp.tsx';
+import { ShopApp, type CloseListRequest, type OpenListRequest } from './ShopApp.tsx';
 
 export function App() {
   const [route, setRoute] = useState<Route>(() => initialRoute(window.location.hash));
@@ -18,6 +18,7 @@ export function App() {
   const [signedIn, setSignedIn] = useState(false);
   const [signInNonce, setSignInNonce] = useState(0);
   const [openListRequest, setOpenListRequest] = useState<OpenListRequest | null>(null);
+  const [closeListRequest, setCloseListRequest] = useState<CloseListRequest | null>(null);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
@@ -110,6 +111,15 @@ export function App() {
     navigate({ tab: 'shop', recipe: null });
   }
 
+  function listDeleted(listId: string) {
+    setCloseListRequest({ id: listId, nonce: Date.now() });
+  }
+
+  async function clearPlanList() {
+    const response = await mealPlan.reset({ deleteGroceryList: true });
+    if (response.deletedList) listDeleted(response.deletedList.id);
+  }
+
   async function onLogin(passcode: string) {
     setLoginBusy(true);
     setLoginError(null);
@@ -157,12 +167,20 @@ export function App() {
               onOpenRecipe={openRecipe}
               onBrowse={() => selectTab('browse')}
               onShopList={shopList}
+              onListDeleted={listDeleted}
             />
           )
         ) : null}
       </section>
       <section className="tab-panel tab-panel-shop" hidden={route.tab !== 'shop'} aria-label="Shop">
-        <ShopApp signInNonce={signInNonce} openListRequest={openListRequest} onAuthChange={onAuthChange} />
+        <ShopApp
+          signInNonce={signInNonce}
+          openListRequest={openListRequest}
+          onAuthChange={onAuthChange}
+          planListId={mealPlan.plan?.groceryList?.listId ?? null}
+          onClearPlanList={clearPlanList}
+          closeListRequest={closeListRequest}
+        />
       </section>
       {route.recipe && route.tab !== 'shop' ? (
         <RecipeDetail

@@ -57,6 +57,10 @@
   margin: 0;
 }
 
+.mp-confirm p {
+  overflow-wrap: anywhere;
+}
+
 .mp-note,
 .mp-book,
 .mp-hint {
@@ -388,7 +392,8 @@
 }
 
 .mp-primary,
-.mp-secondary {
+.mp-secondary,
+.mp-danger {
   width: 100%;
   border-radius: 12px;
   font-weight: 800;
@@ -418,6 +423,16 @@
   border: 2px solid var(--line);
   background: #fff;
   color: var(--text);
+}
+
+.mp-danger {
+  min-height: 48px;
+  border: 2px solid #6e1612;
+  background: var(--danger);
+  color: #fff;
+  font-size: 1.05rem;
+  padding: 10px 14px;
+  white-space: normal;
 }
 
 .mp-building {
@@ -450,6 +465,7 @@
 
 .mp-primary:disabled,
 .mp-secondary:disabled,
+.mp-danger:disabled,
 .mp-step:disabled,
 .mp-icon:disabled,
 .mp-dismiss:disabled {

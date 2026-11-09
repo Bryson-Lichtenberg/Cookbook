@@ -94,7 +94,7 @@ describe('groceryStatusFor', () => {
 });
 
 describe('meal plan routes', () => {
-  const calls: { url: string; method: string; body: string | null }[] = [];
+  const calls: { url: string; method: string; body: string | null; contentType: string | null }[] = [];
 
   beforeEach(() => {
     calls.length = 0;
@@ -102,7 +102,13 @@ describe('meal plan routes', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
-        calls.push({ url, method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? init.body : null });
+        const headers = new Headers(init?.headers);
+        calls.push({
+          url,
+          method: init?.method ?? 'GET',
+          body: typeof init?.body === 'string' ? init.body : null,
+          contentType: headers.get('Content-Type'),
+        });
         if (url.endsWith('/grocery-list')) {
           return json({ ...PLAN_BODY, list: { id: 'list-9', name: 'Sunday shop' }, action: 'created' });
         }
@@ -144,7 +150,14 @@ describe('meal plan routes', () => {
       body: JSON.stringify({ recipeIds: ['b', 'a'] }),
     });
     await resetPlan();
-    expect(calls.at(-1)).toMatchObject({ url: '/api/meal-plan/reset', method: 'POST' });
+    expect(calls.at(-1)).toMatchObject({ url: '/api/meal-plan/reset', method: 'POST', body: null, contentType: null });
+    await resetPlan({ deleteGroceryList: true });
+    expect(calls.at(-1)).toMatchObject({
+      url: '/api/meal-plan/reset',
+      method: 'POST',
+      body: JSON.stringify({ deleteGroceryList: true }),
+      contentType: 'application/json',
+    });
 
     const built = await buildGroceryList('create');
     expect(built.list).toEqual({ id: 'list-9', name: 'Sunday shop' });
@@ -173,5 +186,19 @@ describe('meal plan routes', () => {
 
     vi.stubGlobal('fetch', vi.fn(async () => json(PLAN_BODY)));
     await expect(buildGroceryList('create')).rejects.toMatchObject({ kind: 'bad_response', status: 200 });
+  });
+
+  it('parses a deleted grocery list and rejects a malformed one', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ ...PLAN_BODY, deletedList: { id: 'list-1', name: 'Sunday shop' } })),
+    );
+    await expect(resetPlan({ deleteGroceryList: true })).resolves.toMatchObject({
+      deletedList: { id: 'list-1', name: 'Sunday shop' },
+      plan: { id: 'plan-1' },
+    });
+
+    vi.stubGlobal('fetch', vi.fn(async () => json({ ...PLAN_BODY, deletedList: { id: 'list-1' } })));
+    await expect(resetPlan({ deleteGroceryList: true })).rejects.toMatchObject({ kind: 'bad_response', status: 200 });
   });
 });

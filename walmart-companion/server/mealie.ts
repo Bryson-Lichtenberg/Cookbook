@@ -46,9 +46,11 @@ export type MealieClient = {
   incrementRecipeOnList: (listId: string, recipeId: string, recipeIncrementQuantity: number) => Promise<void>;
   decrementRecipeOnList: (listId: string, recipeId: string, recipeDecrementQuantity: number) => Promise<void>;
   fetchShoppingListRefs: (listId: string) => Promise<ShoppingListRefs>;
+  /** `gone` means Mealie already returned 404. */
+  deleteShoppingList: (listId: string) => Promise<'deleted' | 'gone'>;
 };
 
-type NotFoundMode = 'list' | 'image' | 'bad';
+type NotFoundMode = 'list' | 'image' | 'bad' | 'gone';
 
 export function createMealieClient(options: {
   baseUrl: string;
@@ -205,6 +207,16 @@ export function createMealieClient(options: {
     await readJson(response);
   }
 
+  async function deleteShoppingList(listId: string): Promise<'deleted' | 'gone'> {
+    const response = await mealieFetch(
+      endpoint(`/api/households/shopping/lists/${encodeURIComponent(listId)}`, {}),
+      { method: 'DELETE', timeoutMs: writeTimeoutMs, accept: 'application/json' },
+      'gone',
+    );
+    await discard(response);
+    return response.status === 404 ? 'gone' : 'deleted';
+  }
+
   async function fetchShoppingListRefs(listId: string): Promise<ShoppingListRefs> {
     const data = await mealieGet(endpoint(`/api/households/shopping/lists/${encodeURIComponent(listId)}`, {}), true);
     if (!isRecord(data)) throw mealieError('mealie_bad_response', 502, 'Mealie returned an unexpected response');
@@ -275,7 +287,7 @@ export function createMealieClient(options: {
 
   async function mealieFetch(
     url: string,
-    init: { method: 'GET' | 'POST'; body?: string; timeoutMs: number; accept: string; acceptEncoding?: string },
+    init: { method: 'GET' | 'POST' | 'DELETE'; body?: string; timeoutMs: number; accept: string; acceptEncoding?: string },
     notFound: NotFoundMode,
   ): Promise<Response> {
     let response: Response;
@@ -300,6 +312,7 @@ export function createMealieClient(options: {
       throw mealieError('mealie_auth_failed', 502, 'Mealie rejected the server credentials');
     }
     if (response.status === 404) {
+      if (notFound === 'gone') return response;
       await discard(response);
       if (notFound === 'list') throw mealieError('list_not_found', 404, 'Shopping list not found');
       if (notFound === 'image') throw mealieError('not_found', 404, 'Recipe image not found');
@@ -328,6 +341,7 @@ export function createMealieClient(options: {
     incrementRecipeOnList,
     decrementRecipeOnList,
     fetchShoppingListRefs,
+    deleteShoppingList,
   };
 }
 

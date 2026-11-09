@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { GroceryListLink, GroceryListResponse, MealPlan, MealPlanEntry, RecipeSummary } from '../../shared/types.ts';
+import type { GroceryListLink, GroceryListResponse, MealPlan, MealPlanEntry, RecipeSummary, ResetPlanResponse } from '../../shared/types.ts';
 import { ClientError } from '../../src/lib/api.ts';
 import { MealPlanPage } from '../../src/plan/MealPlanPage.tsx';
 import type { MealPlanState } from '../../src/plan/useMealPlan.ts';
@@ -42,6 +42,15 @@ function groceryResult(plan: MealPlan, name = 'Sunday shop'): GroceryListRespons
   };
 }
 
+function resetResult(deletedList?: { id: string; name: string }): ResetPlanResponse {
+  return {
+    plan: mealPlan([]),
+    groceryStatus: 'none',
+    archivedPlans: 1,
+    ...(deletedList ? { deletedList } : {}),
+  };
+}
+
 function renderPlan(options: {
   plan?: MealPlan | null;
   recipes?: RecipeSummary[];
@@ -61,6 +70,7 @@ function renderPlan(options: {
   const onOpenRecipe = vi.fn();
   const onBrowse = vi.fn();
   const onShopList = vi.fn();
+  const onListDeleted = vi.fn();
   const state: MealPlanState = {
     status: options.status ?? (plan ? 'ready' : 'loading'),
     plan,
@@ -76,7 +86,7 @@ function renderPlan(options: {
     remove,
     setScale,
     move,
-    reset: options.reset ?? vi.fn(async () => undefined),
+    reset: options.reset ?? vi.fn(async () => resetResult()),
     build: options.build ?? vi.fn(),
     refresh: vi.fn(async () => undefined),
     dismissError,
@@ -89,9 +99,22 @@ function renderPlan(options: {
       onOpenRecipe={onOpenRecipe}
       onBrowse={onBrowse}
       onShopList={onShopList}
+      onListDeleted={onListDeleted}
     />,
   );
-  return { setScale, remove, move, add, dismissError, onOpenRecipe, onBrowse, onShopList, build: state.build, reset: state.reset };
+  return {
+    setScale,
+    remove,
+    move,
+    add,
+    dismissError,
+    onOpenRecipe,
+    onBrowse,
+    onShopList,
+    onListDeleted,
+    build: state.build,
+    reset: state.reset,
+  };
 }
 
 const CHILI = recipe({ id: 'chili', name: 'Chili', book: 'Weeknight', image: 'photo 1', yield: { quantity: 10, unit: 'servings' } });
@@ -150,7 +173,7 @@ describe('MealPlanPage', () => {
     const { onBrowse } = renderPlan({ plan: mealPlan([]) });
     expect(screen.getByText('No meals in your plan yet')).toBeInTheDocument();
     expect(screen.getByText('Your next grocery batch — not tied to any dates.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Start New Meal Plan' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear Meal Plan' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Build Grocery List' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Browse recipes' }));
     expect(onBrowse).toHaveBeenCalled();
@@ -260,27 +283,85 @@ describe('MealPlanPage', () => {
     expect(gone).toHaveBeenLastCalledWith('create');
   });
 
-  it('confirms before archiving the plan and shows a reset failure', async () => {
+  it('confirms before clearing a plan with no list and shows a reset failure', async () => {
     const user = userEvent.setup({ delay: null });
     const plan = mealPlan([entry('chili'), entry('tacos')]);
-    const reset = vi.fn(async () => undefined);
+    const reset = vi.fn(async () => resetResult());
     const first = renderPlan({ plan, recipes: [CHILI, TACOS], reset });
-    await user.click(screen.getByRole('button', { name: 'Start New Meal Plan' }));
-    expect(screen.getByText('Start a new meal plan? Your current 2 meals will be archived. Any Mealie grocery list stays as it is.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Keep this plan' }));
+    await user.click(screen.getByRole('button', { name: 'Clear Meal Plan' }));
+    expect(screen.getByText('This empties your Meal Plan.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(reset).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Start New Meal Plan' }));
-    await user.click(screen.getByRole('button', { name: 'Start new plan' }));
+    expect(screen.getByRole('button', { name: 'Clear Meal Plan' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear Meal Plan' }));
+    await user.click(screen.getByRole('button', { name: 'Clear Meal Plan' }));
     expect(reset).toHaveBeenCalledTimes(1);
-    void first;
+    expect(reset).toHaveBeenCalledWith();
+    expect(first.onListDeleted).not.toHaveBeenCalled();
 
+    cleanup();
     const failing = vi.fn(async () => {
       throw new ClientError('mealie_unavailable', 'Mealie is unavailable right now.', 503);
     });
     renderPlan({ plan, recipes: [CHILI, TACOS], reset: failing });
-    await user.click(screen.getAllByRole('button', { name: 'Start New Meal Plan' })[1]);
-    await user.click(screen.getAllByRole('button', { name: 'Start new plan' })[0]);
+    await user.click(screen.getByRole('button', { name: 'Clear Meal Plan' }));
+    await user.click(screen.getAllByRole('button', { name: 'Clear Meal Plan' })[0]);
     expect(await screen.findByRole('alert')).toHaveTextContent('Mealie is unavailable right now.');
+    expect(screen.getByRole('button', { name: 'Chili' })).toBeInTheDocument();
+    expect(screen.getByText('This empties your Meal Plan.')).toBeInTheDocument();
+  });
+
+  it('deletes the linked list or keeps it, and reports the deleted id', async () => {
+    const user = userEvent.setup({ delay: null });
+    const link: GroceryListLink = {
+      listId: 'list-9',
+      listName: 'Sunday shop',
+      createdAt: '2026-11-08T00:00:00.000Z',
+      updatedAt: '2026-11-08T00:00:00.000Z',
+      entries: [{ recipeId: 'chili', scale: 1 }],
+    };
+    const plan = mealPlan([entry('chili'), entry('tacos')], link);
+    let release: (value: ResetPlanResponse) => void = () => undefined;
+    const reset = vi.fn(
+      () => new Promise<ResetPlanResponse>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const view = renderPlan({ plan, recipes: [CHILI, TACOS], groceryStatus: 'current', reset });
+    await user.click(screen.getByRole('button', { name: 'Clear Meal Plan' }));
+    expect(screen.getByText('This empties your Meal Plan and deletes “Sunday shop” from Mealie, including anything you added to that list by hand.')).toBeInTheDocument();
+    const clearBoth = screen.getByRole('button', { name: 'Clear plan and list' });
+    expect(clearBoth).toHaveClass('mp-danger');
+    await user.click(clearBoth);
+    expect(reset).toHaveBeenCalledWith({ deleteGroceryList: true });
+    expect(clearBoth).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Keep the list' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await act(async () => {
+      release(resetResult({ id: 'list-9', name: 'Sunday shop' }));
+    });
+    expect(view.onListDeleted).toHaveBeenCalledWith('list-9');
+    expect(screen.queryByText(/deletes “Sunday shop”/)).not.toBeInTheDocument();
+
+    cleanup();
+    const keep = vi.fn(async () => resetResult());
+    const kept = renderPlan({ plan, recipes: [CHILI, TACOS], groceryStatus: 'outdated', reset: keep });
+    await user.click(screen.getByRole('button', { name: 'Clear Meal Plan' }));
+    await user.click(screen.getByRole('button', { name: 'Keep the list' }));
+    expect(keep).toHaveBeenCalledWith();
+    expect(kept.onListDeleted).not.toHaveBeenCalled();
+
+    cleanup();
+    const failing = vi.fn(async () => {
+      throw new ClientError('mealie_unavailable', 'Mealie is unavailable right now.', 503);
+    });
+    const failed = renderPlan({ plan, recipes: [CHILI, TACOS], groceryStatus: 'current', reset: failing });
+    await user.click(screen.getByRole('button', { name: 'Clear Meal Plan' }));
+    await user.click(screen.getByRole('button', { name: 'Clear plan and list' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mealie is unavailable right now.');
+    expect(screen.getByRole('button', { name: 'Chili' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear plan and list' })).toBeEnabled();
+    expect(failed.onListDeleted).not.toHaveBeenCalled();
   });
 
   it('shows a dismissible mutation error and a loading line', async () => {
@@ -346,8 +427,8 @@ describe('MealPlanPage', () => {
     let bar = screen.getByRole('region', { name: 'Grocery list' });
     expect(bar).toHaveClass('mp-grocery');
     expect(bar).toHaveTextContent('Build Grocery List');
-    expect(bar).not.toHaveTextContent('Start New Meal Plan');
-    expect(screen.getByRole('button', { name: 'Start New Meal Plan' })).toBeInTheDocument();
+    expect(bar).not.toHaveTextContent('Clear Meal Plan');
+    expect(screen.getByRole('button', { name: 'Clear Meal Plan' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Build Grocery List' }));
     bar = screen.getByRole('region', { name: 'Grocery list' });
     expect(bar).toHaveTextContent(`Create “${defaultListName()}”`);

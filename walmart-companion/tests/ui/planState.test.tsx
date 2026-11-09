@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { GroceryListLink, GroceryListResponse, MealPlanEntry, MealPlanResponse } from '../../shared/types.ts';
+import type { GroceryListLink, GroceryListResponse, MealPlanEntry, MealPlanResponse, ResetPlanResponse } from '../../shared/types.ts';
 import { useMealPlan } from '../../src/plan/useMealPlan.ts';
 
 function entry(recipeId: string, scale: number): MealPlanEntry {
@@ -347,5 +347,85 @@ describe('useMealPlan', () => {
     });
     expect(gets).toBe(midFlight);
     patch.resolve(json(planResponse([entry('a', 2)])));
+  });
+
+  it('sends one reset, with deleteGroceryList only when asked', async () => {
+    const hold = deferred<Response>();
+    const calls: { url: string; body: string | null; contentType: string | null }[] = [];
+    let resets = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        if (method === 'GET') return json(planResponse([entry('a', 1)], 'current', LINK));
+        resets += 1;
+        const headers = new Headers(init?.headers);
+        calls.push({
+          url: String(input),
+          body: typeof init?.body === 'string' ? init.body : null,
+          contentType: headers.get('Content-Type'),
+        });
+        if (resets === 1) return hold.promise;
+        return json(planResponse([]));
+      }),
+    );
+    const { result } = renderHook(() => useMealPlan(true));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    let first: Promise<ResetPlanResponse> | undefined;
+    let second: Promise<ResetPlanResponse> | undefined;
+    act(() => {
+      first = result.current.reset({ deleteGroceryList: true });
+      second = result.current.reset();
+    });
+    expect(second).toBe(first);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toEqual({
+      url: '/api/meal-plan/reset',
+      body: JSON.stringify({ deleteGroceryList: true }),
+      contentType: 'application/json',
+    });
+    expect(result.current.count).toBe(1);
+
+    const cleared: ResetPlanResponse = {
+      ...planResponse([]),
+      deletedList: { id: 'list-1', name: 'Sunday shop' },
+    };
+    await act(async () => {
+      hold.resolve(json(cleared));
+      await first;
+    });
+    expect(resets).toBe(1);
+    expect(result.current.count).toBe(0);
+    expect(result.current.plan?.groceryList).toBeUndefined();
+    await expect(second).resolves.toMatchObject({ deletedList: { id: 'list-1', name: 'Sunday shop' } });
+
+    let kept: Promise<ResetPlanResponse> | undefined;
+    act(() => {
+      kept = result.current.reset();
+    });
+    await act(async () => {
+      await kept;
+    });
+    expect(resets).toBe(2);
+    expect(calls[1]).toEqual({ url: '/api/meal-plan/reset', body: null, contentType: null });
+  });
+
+  it('leaves the plan in place when reset fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') === 'POST') {
+          return json({ error: 'mealie_unavailable', message: 'Mealie is unavailable right now.' }, 503);
+        }
+        return json(planResponse([entry('a', 1)], 'current', LINK));
+      }),
+    );
+    const { result } = renderHook(() => useMealPlan(true));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    await expect(result.current.reset({ deleteGroceryList: true })).rejects.toMatchObject({ kind: 'mealie_unavailable' });
+    expect(result.current.count).toBe(1);
+    expect(result.current.plan?.groceryList?.listId).toBe('list-1');
+    expect(result.current.error).toBeNull();
   });
 });

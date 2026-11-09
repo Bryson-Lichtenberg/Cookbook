@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { GroceryListResponse, GroceryStatus, MealPlan, MealPlanEntry, MealPlanResponse } from '../../shared/types.ts';
+import type {
+  GroceryListResponse,
+  GroceryStatus,
+  MealPlan,
+  MealPlanEntry,
+  MealPlanResponse,
+  ResetPlanResponse,
+} from '../../shared/types.ts';
 import { explainError, isUnauthorized } from '../lib/api.ts';
 import {
   addPlanRecipe,
@@ -27,7 +34,7 @@ export type MealPlanState = {
   remove: (recipeId: string) => void;
   setScale: (recipeId: string, scale: number) => void;
   move: (recipeId: string, delta: -1 | 1) => void;
-  reset: () => Promise<void>;
+  reset: (options?: { deleteGroceryList?: boolean }) => Promise<ResetPlanResponse>;
   build: (mode: 'create' | 'update') => Promise<GroceryListResponse>;
   refresh: () => Promise<void>;
   dismissError: () => void;
@@ -51,7 +58,7 @@ export function useMealPlan(enabled: boolean): MealPlanState {
   const pendingRef = useRef(0);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const buildRef = useRef<Promise<GroceryListResponse> | null>(null);
-  const resetRef = useRef<Promise<void> | null>(null);
+  const resetRef = useRef<Promise<ResetPlanResponse> | null>(null);
   const loadGen = useRef(0);
 
   function adopt(response: MealPlanResponse, clearError = false) {
@@ -188,12 +195,13 @@ export function useMealPlan(enabled: boolean): MealPlanState {
     else add(recipeId);
   }
 
-  function reset(): Promise<void> {
+  function reset(options?: { deleteGroceryList?: boolean }): Promise<ResetPlanResponse> {
     if (resetRef.current) return resetRef.current;
     const promise = queueRef.current.then(async () => {
       try {
-        const response = await resetPlan();
+        const response = await resetPlan(options);
         adopt(response, true);
+        return response;
       } catch (caught) {
         if (isUnauthorized(caught)) setUnauthorized(true);
         throw caught;

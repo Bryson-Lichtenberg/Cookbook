@@ -652,6 +652,14 @@ describe('companion API', () => {
       expect(logout.status).toBe(403);
       await readBody(logout);
 
+      const reset = await fetch(`${url}/api/meal-plan/reset`, {
+        method: 'POST',
+        headers: { origin: 'http://evil.example', 'content-type': 'application/json' },
+        body: JSON.stringify({ deleteGroceryList: true }),
+      });
+      expect(reset.status).toBe(403);
+      expect(await readJson(reset)).toMatchObject({ error: 'forbidden_origin' });
+
       const wrong = await fetch(`${url}/api/health`, { method: 'POST' });
       expect(wrong.status).toBe(405);
       expect(wrong.headers.get('allow')).toBe('GET');

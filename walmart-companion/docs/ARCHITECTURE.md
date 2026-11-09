@@ -73,7 +73,7 @@ All routes below need the cookie (`401 unauthorized` otherwise) and map Mealie f
 | `PATCH /api/meal-plan/recipes/:recipeId` body `UpdatePlanRecipeRequest` | `200 MealPlanResponse` | `404 recipe_not_found` when not in the plan. |
 | `DELETE /api/meal-plan/recipes/:recipeId` | `200 MealPlanResponse` | Absent → unchanged plan. |
 | `PUT /api/meal-plan/order` body `ReorderPlanRequest` | `200 MealPlanResponse` | Must be a permutation of the plan's IDs, else `400`. |
-| `POST /api/meal-plan/reset` | `200 MealPlanResponse` | Archives the active plan (last 20 kept) and starts an empty one. The old Mealie list is untouched. |
+| `POST /api/meal-plan/reset` `{deleteGroceryList?}` | `200 ResetPlanResponse` | Archives the active plan (last 20 kept) and starts an empty one. Without `deleteGroceryList` the old Mealie list is untouched. With `deleteGroceryList: true` the server first deletes the plan's linked Mealie list (`DELETE /api/households/shopping/lists/{id}`; a 404 counts as already gone) and returns it as `deletedList`. If the delete fails, the plan is left unchanged. The list ID always comes from the stored plan, never from the request. |
 | `POST /api/meal-plan/grocery-list` body `GroceryListRequest` | `200 GroceryListResponse` | See below. `400 plan_empty`, `404 grocery_list_gone`. |
 
 Meal plan rules:

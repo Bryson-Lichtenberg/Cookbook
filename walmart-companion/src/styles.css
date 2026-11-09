@@ -182,6 +182,18 @@ button {
   color: #1a1a1a;
 }
 
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+  border-color: #6e1612;
+  font-weight: 700;
+}
+
+.btn-ghost.btn-danger-text {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
 .btn:disabled,
 button:disabled {
   opacity: 0.55;
@@ -640,6 +652,20 @@ label.remember {
   margin: 0;
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+.session-bar > .btn-danger-text {
+  width: 100%;
+}
+
+.session-clear p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.session-clear .btn {
+  min-height: 44px;
+  white-space: normal;
 }
 
 .update-note {

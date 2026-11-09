@@ -212,8 +212,12 @@ export function createApp(config: AppConfig): http.Server {
         return;
       }
       if (route.kind === 'meal-plan-reset') {
-        drain(req);
-        sendJson(res, 200, await mealPlan.reset());
+        const body = await readLimitedJson(req, MAX_JSON_BODY, true);
+        if (!body.ok) {
+          sendJson(res, 400, errorBody('bad_request', 'Expected a JSON body'));
+          return;
+        }
+        sendJson(res, 200, await mealPlan.reset(body.value));
         return;
       }
       if (route.kind === 'meal-plan-recipe' && method === 'DELETE') {
@@ -440,6 +444,7 @@ function originAllowed(req: IncomingMessage): boolean {
 async function readLimitedJson(
   req: IncomingMessage,
   maxBytes: number,
+  allowEmpty = false,
 ): Promise<{ ok: true; value: unknown } | { ok: false }> {
   const declared = req.headers['content-length'];
   if (typeof declared === 'string' && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
@@ -456,8 +461,10 @@ async function readLimitedJson(
     else chunks.push(buf);
   }
   if (tooBig) return { ok: false };
+  const text = Buffer.concat(chunks).toString('utf8');
+  if (allowEmpty && text.length === 0) return { ok: true, value: undefined };
   try {
-    return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown };
+    return { ok: true, value: JSON.parse(text) as unknown };
   } catch {
     return { ok: false };
   }

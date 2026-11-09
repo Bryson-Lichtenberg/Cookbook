@@ -44,7 +44,7 @@ import {
   type RetailerPrefs,
 } from './lib/retailerPrefs.ts';
 import { DEFAULT_RETAILER } from './lib/retailers.ts';
-import { loadLastSession, loadSession, saveSession } from './lib/storage.ts';
+import { deleteSession, loadLastSession, loadSession, saveSession } from './lib/storage.ts';
 import { loadNavMode, saveNavMode, type NavMode } from './lib/walmartNav.ts';
 import { formatClockTime } from './lib/time.ts';
 import { SessionBar } from './components/SessionBar.tsx';
@@ -98,15 +98,37 @@ export type OpenListRequest = {
   nonce: number;
 };
 
+export type CloseListRequest = {
+  id: string;
+  nonce: number;
+};
+
 type ShopAppProps = {
   /** Bumped by the other tabs after they sign in, so the shop re-reads the session and lists. */
   signInNonce?: number;
   /** A list to open, e.g. the grocery list just built from the meal plan. */
   openListRequest?: OpenListRequest | null;
+  /** Mealie list id linked to the current meal plan. */
+  planListId?: string | null;
+  /** Deletes that Mealie list and empties the meal plan. The parent then sends closeListRequest. */
+  onClearPlanList?: () => Promise<void>;
+  /** Drop the stored shopping session after the plan's list was deleted. */
+  closeListRequest?: CloseListRequest | null;
   onAuthChange?: (signedIn: boolean) => void;
 };
 
-export function ShopApp({ signInNonce = 0, openListRequest = null, onAuthChange }: ShopAppProps = {}) {
+function sameListId(left: string, right: string): boolean {
+  return left.toLowerCase() === right.toLowerCase();
+}
+
+export function ShopApp({
+  signInNonce = 0,
+  openListRequest = null,
+  planListId = null,
+  onClearPlanList,
+  closeListRequest = null,
+  onAuthChange,
+}: ShopAppProps = {}) {
   const [session, setSession] = useState<BrowserSession | null>(() => loadLastSession());
   const [phase, setPhase] = useState<Phase>(() => screenFor(loadLastSession()));
   const [auth, setAuth] = useState<ConnectionState>('checking');
@@ -273,9 +295,28 @@ export function ShopApp({ signInNonce = 0, openListRequest = null, onAuthChange 
     void onOpenList({ id: openListRequest.id, name: openListRequest.name });
   }, [openListRequest]);
 
+  const handledCloseRef = useRef(0);
+  useEffect(() => {
+    if (!closeListRequest || closeListRequest.nonce === handledCloseRef.current) return;
+    handledCloseRef.current = closeListRequest.nonce;
+    const id = closeListRequest.id;
+    deleteSession(id);
+    const current = sessionRef.current;
+    if (!current || !sameListId(current.listId, id)) return;
+    if (current.listId !== id) deleteSession(current.listId);
+    const listName = current.listName;
+    sessionRef.current = null;
+    setSession(null);
+    setBanner(`Cleared “${listName}”.`);
+    clearSyncNotices();
+    move({ kind: 'lists' });
+    if (auth === 'in') void loadLists();
+  }, [closeListRequest]);
+
   function showPasscode() {
     setAuth('out');
     setLists([]);
+    setBanner(null);
     const current = sessionRef.current;
     if (current && current.view !== 'lists') commit(backToLists(current, now()));
     move({ kind: 'lists' });
@@ -305,6 +346,7 @@ export function ShopApp({ signInNonce = 0, openListRequest = null, onAuthChange 
       await logout();
       setAuth('out');
       setLists([]);
+      setBanner(null);
       move({ kind: 'lists' });
     } catch (error) {
       setListError(explainError(error));
@@ -605,6 +647,14 @@ export function ShopApp({ signInNonce = 0, openListRequest = null, onAuthChange 
     saveNavMode(mode);
   }
 
+  function clearPlanList(): Promise<void> {
+    if (!onClearPlanList) return Promise.resolve();
+    return onClearPlanList().catch((error: unknown) => {
+      setBanner(explainError(error));
+      throw error;
+    });
+  }
+
   function onBackToLists() {
     const current = sessionRef.current;
     if (current) commit(backToLists(current, now()));
@@ -696,9 +746,11 @@ export function ShopApp({ signInNonce = 0, openListRequest = null, onAuthChange 
             onRefresh={() => void onRefresh()}
             onReviewUpdate={onReviewUpdate}
             onChangeList={onBackToLists}
+            planListId={planListId}
+            onClearPlanList={onClearPlanList ? clearPlanList : undefined}
           />
         ) : null}
-        {banner && phase.kind !== 'lists' && phase.kind !== 'merge' ? (
+        {banner && phase.kind !== 'merge' ? (
           <p className="banner" role="status">{banner}</p>
         ) : null}
         {body}

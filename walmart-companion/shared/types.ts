@@ -251,6 +251,16 @@ export type GroceryListRequest = {
   mode: 'create' | 'update';
 };
 
+/** Body of `POST /api/meal-plan/reset`. An empty body keeps the linked Mealie list. */
+export type ResetPlanRequest = {
+  deleteGroceryList?: boolean;
+};
+
+export type ResetPlanResponse = MealPlanResponse & {
+  /** The linked Mealie list that was deleted (or was already gone). */
+  deletedList?: { id: string; name: string };
+};
+
 export type GroceryListResponse = MealPlanResponse & {
   list: { id: string; name: string };
   action: 'created' | 'updated' | 'unchanged';
