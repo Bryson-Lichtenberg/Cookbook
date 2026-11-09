@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { Retailer, ShoppingItem } from '../../shared/types.ts';
+import type { ProductPick, Retailer, ShoppingItem } from '../../shared/types.ts';
+import { ItemProductPick, QuickAdd, quickAddFor } from '../components/ProductPicks.tsx';
 import { copyText } from '../lib/clipboard.ts';
 import { showsRawDisplay } from '../lib/itemDetails.ts';
+import { indexPicks, pickFor } from '../lib/productPicks.ts';
 import {
   canRemember,
   effectiveRetailer,
@@ -29,6 +31,7 @@ import { WalmartLink } from '../components/WalmartLink.tsx';
 type ShopPageProps = {
   session: BrowserSession;
   prefs: RetailerPrefs;
+  picks: readonly ProductPick[];
   busy: boolean;
   overview: boolean;
   onPhrase: (itemId: string, value: string) => void;
@@ -36,6 +39,9 @@ type ShopPageProps = {
   onRetailer: (itemId: string, retailer: Retailer) => void;
   onRemember: (itemId: string, remember: boolean) => void;
   onSearch: (itemId: string) => void;
+  onSavePick: (item: ShoppingItem, link: string, quantity: number) => Promise<ProductPick>;
+  onForgetPick: (pick: ProductPick) => Promise<void>;
+  onAddToCart: (itemIds: readonly string[]) => void;
   onGotIt: () => void;
   onSkip: () => void;
   onBack: () => void;
@@ -50,6 +56,7 @@ type ShopPageProps = {
 export function ShopPage({
   session,
   prefs,
+  picks,
   busy,
   overview,
   onPhrase,
@@ -57,6 +64,9 @@ export function ShopPage({
   onRetailer,
   onRemember,
   onSearch,
+  onSavePick,
+  onForgetPick,
+  onAddToCart,
   onGotIt,
   onSkip,
   onBack,
@@ -74,6 +84,7 @@ export function ShopPage({
       key={item.id}
       session={session}
       prefs={prefs}
+      picks={picks}
       item={item}
       busy={busy}
       overview={overview}
@@ -82,6 +93,9 @@ export function ShopPage({
       onRetailer={onRetailer}
       onRemember={onRemember}
       onSearch={onSearch}
+      onSavePick={onSavePick}
+      onForgetPick={onForgetPick}
+      onAddToCart={onAddToCart}
       onGotIt={onGotIt}
       onSkip={onSkip}
       onBack={onBack}
@@ -100,6 +114,7 @@ type ShopItemProps = ShopPageProps & { item: ShoppingItem };
 function ShopItem({
   session,
   prefs,
+  picks,
   item,
   busy,
   overview,
@@ -108,6 +123,9 @@ function ShopItem({
   onRetailer,
   onRemember,
   onSearch,
+  onSavePick,
+  onForgetPick,
+  onAddToCart,
   onGotIt,
   onSkip,
   onBack,
@@ -127,6 +145,12 @@ function ShopItem({
   const hasOverride = session.statuses[item.id]?.searchOverride !== undefined;
   const retailer = effectiveRetailer(session, prefs, item);
   const store = retailerName(retailer);
+  const usual = session.source === 'mealie' && canRemember(item)
+    ? pickFor(indexPicks(picks), item, retailer)
+    : undefined;
+  const allChunks = quickAddFor(session, prefs, picks);
+  const onlyThisItem = allChunks.length === 1 && allChunks[0]?.itemIds.length === 1 && allChunks[0].itemIds[0] === item.id;
+  const chunks = onlyThisItem ? [] : allChunks;
 
   useEffect(() => {
     setCopyNote(null);
@@ -140,6 +164,7 @@ function ShopItem({
   return (
     <>
       <div className="shop" aria-hidden={overview ? true : undefined}>
+        <QuickAdd chunks={chunks} mode={navMode} onAddToCart={onAddToCart} />
         <p className="shop-kicker" aria-live="polite">
           <span className="eyebrow">{session.listName}</span>
           <span className="step">Item {position} of {counts.total}</span>
@@ -155,6 +180,17 @@ function ShopItem({
           onChange={(next) => onRetailer(item.id, next)}
           onRemember={(remember) => onRemember(item.id, remember)}
         />
+        <ItemProductPick
+          session={session}
+          prefs={prefs}
+          picks={picks}
+          item={item}
+          mode={navMode}
+          onSavePick={onSavePick}
+          onForgetPick={onForgetPick}
+          onAddToCart={onAddToCart}
+          onSearch={onSearch}
+        />
         <div>
           <label htmlFor="search-phrase">Search phrase</label>
           <input
@@ -169,12 +205,12 @@ function ShopItem({
         </div>
         <div className="search-row">
           <WalmartLink
-            className={`btn btn-search btn-search-${retailer}`}
+            className={usual ? 'btn btn-ghost btn-search-secondary' : `btn btn-search btn-search-${retailer}`}
             href={retailerSearchUrl(retailer, phrase.trim() || item.name)}
             mode={navMode}
             onOpen={() => onSearch(item.id)}
           >
-            {searched ? `Search ${store} again` : `Search ${store}`}
+            {usual ? `Search ${store} instead` : searched ? `Search ${store} again` : `Search ${store}`}
           </WalmartLink>
           <button type="button" className="btn btn-ghost btn-copy" onClick={() => void onCopy()}>
             Copy search

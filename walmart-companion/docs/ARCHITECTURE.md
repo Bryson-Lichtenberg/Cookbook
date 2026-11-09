@@ -1,6 +1,6 @@
 # Walmart Companion — architecture and contracts
 
-Single-user, LAN-only helper that walks a Mealie shopping list one item at a time and opens Walmart searches. Mealie is the source of truth for list contents. Walmart is the source of truth for the cart. The companion never writes to Mealie and never talks to Walmart servers.
+Single-user, LAN-only helper that walks a Mealie shopping list one item at a time and opens Walmart searches. Mealie is the source of truth for list contents. Walmart is the source of truth for the cart. The companion never writes to Mealie and never fetches Walmart or Sam's Club pages.
 
 ## Decisions
 
@@ -15,6 +15,7 @@ Single-user, LAN-only helper that walks a Mealie shopping list one item at a tim
 | LAN auth | Single passcode → HMAC-signed HttpOnly cookie | Mealie token sits behind the proxy, so LAN access needs a gate |
 | Session state | Browser `localStorage`, versioned, keyed by list ID | Plan v1; no server state to lose |
 | Meal plan state | One JSON file, `STATE_DIR/meal-plan.json`, on a bind-mounted volume (`data/walmart-companion/`) | Shared by phone and desktop, survives restarts; smallest change that fits a single-user server with no database |
+| Product picks | One JSON file, `STATE_DIR/product-picks.json` | Usual product per item key and retailer, shared by phone and desktop. The server follows `walmrt.us` redirects only |
 | Recipe index | Server memory + `STATE_DIR/recipe-cache.json`, refreshed from Mealie at most every 15 s, full records re-fetched only when `updatedAt` changes | A cold full fetch of ~750 recipes takes ~14 s; a warm refresh is one summary request |
 | Mealie writes | Only: create a shopping list, add a recipe to a list, remove a recipe from a list (`POST /api/households/shopping/lists`, `…/{id}/recipe`, `…/{id}/recipe/{recipeId}`, `…/{id}/recipe/{recipeId}/delete`), and only from an explicit Build/Update tap. Never edits items, recipes or other lists | Mealie owns ingredient merging, units, notes and quantities |
 
@@ -133,6 +134,22 @@ Recipe mapping rules (server, deterministic):
 - Search: `new URL('https://www.walmart.com/search')` or `new URL('https://www.samsclub.com/search')` with `searchParams.set('q', term)`. Opened by a user tap; target depends on the navigation mode (default: same tab, no `target`). Never auto-opened and never framed. Sam's Club's `/search?q=` was verified to return its results page directly (HTTP 200, no redirect).
 - Carts: `https://www.walmart.com/cart`, `https://www.samsclub.com/cart`.
 - **Got it** is the shopper's self-report. The companion never claims to know cart state at either store.
+
+## Product picks
+
+A usual product for one shopping item at one retailer, so the shopper can open that product page or a one-tap Walmart add-to-cart link later. Stored in `STATE_DIR/product-picks.json` as `{ version: 1, picks: ProductPick[] }`, capped at 2000 (the oldest `updatedAt` is dropped). One pick per `key` and retailer. `key` is `food:<uuid>` or `name:` plus 1–200 characters. On load, invalid picks are dropped. A file that is not this shape is renamed to `product-picks.json.corrupt-<ms>` and the list starts empty. A missing file is an empty list. Saves and removes run one at a time, and the file is written atomically.
+
+All three routes need the cookie (`401 unauthorized` otherwise). Any other method is `405` with `Allow`. JSON bodies are limited to 16 KB; a non-JSON body is `400 bad_request`.
+
+| Route | Success | Body |
+|---|---|---|
+| `GET /api/product-picks` | `200 ProductPicksResponse` | Picks, most recently updated first. |
+| `POST /api/product-picks` | `200 SaveProductPickResponse` | `SaveProductPickRequest`: `key`, `itemName`, `link` (pasted text), optional `quantity` (whole number 1–24, default 1). The retailer comes from the link. Saving the same key and retailer replaces that pick and moves it to the front. |
+| `POST /api/product-picks/remove` | `200 ProductPicksResponse` | `RemoveProductPickRequest`: `key` and `retailer` (`walmart` or `samsclub`). A missing pick succeeds and the file is not rewritten. |
+
+A link that is not a Walmart or Sam's Club product page is `400 invalid_product_link`. `walmrt.us` short links are the exception: the server follows that redirect, at most 3 hops, and parses the `Location` target. It never requests `walmart.com`, `samsclub.com`, or `goto.walmart.com`. Those URLs are parsed locally, including a `goto.walmart.com` link whose `u` parameter is the product URL. An unresolved short link fails the save and stores nothing.
+
+The add-to-cart link (`walmartAddToCartUrls` in `shared/productLinks.ts`) is built in the browser from the stored product ids. The server does not call Walmart. The UI opens that link only when the shopper taps it.
 
 ## Browse, Meal Plan, Shop (UI)
 

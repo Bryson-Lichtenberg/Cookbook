@@ -72,13 +72,31 @@ Switching an item's store later does not touch the saved preference. The item sh
 
 To pick up an interrupted trip, open the companion again. It returns to the item you were on, or offers **Resume** on the list screen.
 
-**Got it is your own confirmation.** The companion cannot see your Walmart cart and never claims to.
+**Got it is your own confirmation.** The companion cannot see your Walmart cart and never claims to. The one exception is an add-to-cart tap (see [Usual products](#usual-products)), which marks the items Got it for you.
 
 Progress is saved in the phone browser after every tap. Leaving the page, switching apps, refreshing, or closing the browser does not lose it. Clearing the browser's site data does. Progress does not sync between devices.
 
 When a refresh finds nothing new, the companion says "Up to date" and keeps going. When the list changed, it asks whether to **Update and keep progress** (new Mealie items are added as pending, removed and changed items are listed) or **Start fresh with the new list**. If most of your saved items are gone, for example after you cleared the list in Mealie and added new recipes, **Start fresh** is the recommended (blue) choice. An item you marked Got it whose quantity then changed, such as chicken going from 10 to 20 ounces after a second recipe, goes back to pending so you can buy the extra. If Mealie is down, the companion keeps working from the saved copy and shows a "Mealie offline" banner.
 
 Shopping never changes Mealie. Checked items in Mealie stay as they are, and the companion's Got it does not check anything off in Mealie. The only Mealie changes the companion ever makes are the grocery-list builds and updates you confirm in **Meal Plan**.
+
+## Usual products
+
+The companion can't see what you add on walmart.com or samsclub.com, so it learns your usual product for an item when you tell it:
+
+1. Search as usual and open the product you want.
+2. On the product page, tap **Share → Copy link** (or copy the address bar).
+3. Back in the companion, open **Remember the product you picked** under the item, paste the link, set **Packages to add** (default 1), and tap **Save product**.
+
+Like remembered stores, the usual product is keyed by the Mealie food (or by the item name for items without a food), so it applies to that food in every list. Each item can have one Walmart product and one Sam's Club product; the link's site decides which. Usual products are saved on the companion server (`product-picks.json` in the state folder), so every device sees them.
+
+Next time the item comes up:
+
+- **Walmart:** **Add to Walmart cart** opens Walmart's own add-to-cart link for that product, then marks the item Got it and moves on. **View product** opens the product page instead.
+- **Sam's Club:** Sam's Club has no add-to-cart link, so **Open product** goes straight to the product page, skipping the search.
+- **All at once:** when several pending Walmart items have a usual product, a card at the top of the shop screen (and in **Finish shopping**) offers **Add N to Walmart cart**: one link that adds all of them (25 per link), then marks them Got it and badges them **Sent to cart** in the summary.
+
+Walmart's link adds to whatever cart is signed in to walmart.com in that browser, on top of what's already there. If a product is out of stock or discontinued, Walmart shows an error for that item. Check the cart, then tap **Change** on the item to save a new link. **Forget** goes back to searching.
 
 ## Store links
 
@@ -103,7 +121,7 @@ Reuse needs the Walmart tab to keep its link to the companion tab, so that mode 
 
 On plain `http://` LAN pages the browser usually blocks the clipboard API, so **Copy search** falls back to an older copy method. If it says "Copy failed", long-press the search box and copy manually.
 
-The companion does not call Walmart or Sam's Club APIs, scrape either site, embed their pages, compare prices, or automate carts or checkout.
+The companion does not call Walmart or Sam's Club APIs, scrape either site, embed their pages, compare prices, or automate checkout. The only store request the server makes is to follow a `walmrt.us` short link you paste, to learn which product it points to. Add-to-cart links (`https://affil.walmart.com/cart/addToCart?items=<id>|<qty>,…`) are opened only by your tap, in your browser; the companion never clicks for you and never sees whether Walmart accepted the items.
 
 ## Security
 
@@ -136,7 +154,7 @@ Layout:
 | `src/browse/` | Recipe shelves, search, filters, recipe preview |
 | `src/plan/` | Meal Plan screen, servings, grocery list build and update |
 | `src/ShopApp.tsx`, `src/components/`, `src/lib/` | Shop: list picker, shopper, summary, session storage, store links |
-| `../data/walmart-companion/` (in the container: `/app/state`) | Saved meal plan and recipe cache. Not committed. |
+| `../data/walmart-companion/` (in the container: `/app/state`) | Saved meal plan, usual products and recipe cache. Not committed. |
 | `tests/server/`, `tests/ui/` | Vitest suites |
 | `docs/ARCHITECTURE.md` | Decisions, verified Mealie API mapping, companion API contract |
 | `docs/BUILD_PLAN.md` | The original build plan |

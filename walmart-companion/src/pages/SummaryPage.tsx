@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import type { Retailer, ShoppingItem } from '../../shared/types.ts';
+import type { ProductPick, Retailer, ShoppingItem } from '../../shared/types.ts';
+import { QuickAdd, quickAddFor } from '../components/ProductPicks.tsx';
 import { WalmartLink } from '../components/WalmartLink.tsx';
+import type { QuickAddChunk } from '../lib/productPicks.ts';
 import { effectiveRetailer, type RetailerPrefs } from '../lib/retailerPrefs.ts';
 import { RETAILERS, retailerCartUrl, retailerName } from '../lib/retailers.ts';
 import { sessionCounts, statusLabel, statusOf, type BrowserSession } from '../lib/shoppingSession.ts';
@@ -9,10 +11,12 @@ import { isAndroid, WALMART_APP_INTENT_URL, type NavMode } from '../lib/walmartN
 type SummaryPageProps = {
   session: BrowserSession;
   prefs: RetailerPrefs;
+  picks: readonly ProductPick[];
   navMode: NavMode;
   onReview: () => void;
   onFinishPending: () => void;
   onNewSession: () => void;
+  onAddToCart: (itemIds: readonly string[]) => void;
 };
 
 type StoreGroup = { retailer: Retailer; items: ShoppingItem[] };
@@ -28,10 +32,21 @@ function itemCount(count: number): string {
   return count === 1 ? '1 item' : `${count} items`;
 }
 
-function FinishShopping({ mode, stores }: { mode: NavMode; stores: readonly Retailer[] }) {
+function FinishShopping({
+  mode,
+  stores,
+  chunks,
+  onAddToCart,
+}: {
+  mode: NavMode;
+  stores: readonly Retailer[];
+  chunks: readonly QuickAddChunk[];
+  onAddToCart: (itemIds: readonly string[]) => void;
+}) {
   return (
     <section className="stack finish-shopping">
       <h2>Finish shopping</h2>
+      <QuickAdd chunks={chunks} mode={mode} onAddToCart={onAddToCart} className="quick-add" />
       {stores.map((retailer) => (
         <WalmartLink
           key={retailer}
@@ -75,7 +90,10 @@ function StoreGroups({ session, groups }: { session: BrowserSession; groups: rea
                 return (
                   <li key={item.id}>
                     <span>{item.name}</span>
-                    <span className={`badge badge-${status}`}>{statusLabel(status)}</span>
+                    <span className="item-marks">
+                      <span className={`badge badge-${status}`}>{statusLabel(status)}</span>
+                      {session.statuses[item.id]?.addedToCartAt ? <span className="badge">Sent to cart</span> : null}
+                    </span>
                   </li>
                 );
               })}
@@ -90,20 +108,23 @@ function StoreGroups({ session, groups }: { session: BrowserSession; groups: rea
 export function SummaryPage({
   session,
   prefs,
+  picks,
   navMode,
   onReview,
   onFinishPending,
   onNewSession,
+  onAddToCart,
 }: SummaryPageProps) {
   const [confirming, setConfirming] = useState(false);
   const counts = sessionCounts(session);
   const finished = counts.pending === 0;
   const groups = groupByStore(session, prefs);
   const stores: Retailer[] = groups.length > 0 ? groups.map((group) => group.retailer) : ['walmart'];
+  const chunks = quickAddFor(session, prefs, picks);
 
   return (
     <div className="stack">
-      {finished ? <FinishShopping mode={navMode} stores={stores} /> : null}
+      {finished ? <FinishShopping mode={navMode} stores={stores} chunks={chunks} onAddToCart={onAddToCart} /> : null}
       <h2>{session.listName}</h2>
       <dl className="counts">
         <div>
@@ -125,7 +146,7 @@ export function SummaryPage({
           </div>
         ) : null}
       </dl>
-      {finished ? null : <FinishShopping mode={navMode} stores={stores} />}
+      {finished ? null : <FinishShopping mode={navMode} stores={stores} chunks={chunks} onAddToCart={onAddToCart} />}
       {groups.length > 0 ? <StoreGroups session={session} groups={groups} /> : null}
       {session.removedItems.length > 0 ? (
         <section className="card">
@@ -139,7 +160,8 @@ export function SummaryPage({
       ) : null}
       <p>
         Got it is your own confirmation that you handled the item. Stores show where you chose to shop, not
-        what is in a cart. This app cannot see your Walmart or Sam's Club cart.
+        what is in a cart. This app cannot see your Walmart or Sam's Club cart. Sent to cart means you tapped
+        an add-to-cart link; Walmart may still have refused an item.
       </p>
       <button type="button" className="btn btn-primary" onClick={onReview} disabled={counts.skipped === 0}>
         Review skipped

@@ -63,6 +63,7 @@ export type ApiErrorCode =
   | 'recipe_not_found'
   | 'plan_empty'
   | 'grocery_list_gone'
+  | 'invalid_product_link'
   | 'method_not_allowed'
   | 'forbidden_origin'
   | 'mealie_auth_failed'
@@ -266,11 +267,53 @@ export type GroceryListResponse = MealPlanResponse & {
   action: 'created' | 'updated' | 'unchanged';
 };
 
+export type Retailer = 'walmart' | 'samsclub';
+
+// Product picks (stored by the server in STATE_DIR/product-picks.json). One per key and retailer.
+
+export type ProductPick = {
+  /** `food:<Mealie food id>` or `name:<normalized item name>`, the same keys as remembered stores. */
+  key: string;
+  retailer: Retailer;
+  /** Walmart US item id or Sam's Club product id: the number at the end of a `/ip/` link. */
+  productId: string;
+  /** Readable name from the link's slug. Empty when the link had no slug. */
+  productName: string;
+  /** Canonical product page, e.g. `https://www.walmart.com/ip/10450114`. */
+  productUrl: string;
+  /** Packages the add-to-cart link adds. Whole number from 1 to 24. */
+  quantity: number;
+  /** Shopping item name when saved, so the stored entry is readable. */
+  itemName: string;
+  updatedAt: string;
+};
+
+export type ProductPicksResponse = {
+  picks: ProductPick[];
+};
+
+/** Body of `POST /api/product-picks`. The retailer comes from the link's site. */
+export type SaveProductPickRequest = {
+  key: string;
+  itemName: string;
+  /** Pasted text containing a product link; surrounding share text is ignored. */
+  link: string;
+  quantity?: number;
+};
+
+export type SaveProductPickResponse = ProductPicksResponse & {
+  pick: ProductPick;
+};
+
+/** Body of `POST /api/product-picks/remove`. Removing a missing pick succeeds. */
+export type RemoveProductPickRequest = {
+  key: string;
+  retailer: Retailer;
+};
+
 // Browser-only session state (localStorage). Never sent to the server.
 
 export type SessionItemStatus = 'pending' | 'got-it' | 'skipped';
-
-export type Retailer = 'walmart' | 'samsclub';
 
 export type SessionItem = {
   itemId: string;
@@ -280,5 +323,7 @@ export type SessionItem = {
   retailer?: Retailer;
   /** Set when the user tapped a store search. Informational only; never implies Got it. */
   lastSearchedAt?: string;
+  /** Set when the user tapped an add-to-cart link that included this item. Walmart may still have refused it. */
+  addedToCartAt?: string;
   updatedAt?: string;
 };

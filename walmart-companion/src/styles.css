@@ -470,10 +470,89 @@ input:not([type]) {
   align-items: stretch;
 }
 
-.search-row .btn-search {
+.search-row .btn-search,
+.search-row .btn-search-secondary {
   width: 100%;
   min-height: 48px;
   font-size: 1.05rem;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.quick-add,
+.pick-card,
+.pick-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quick-add p,
+.pick-card h3,
+.pick-card p,
+.pick-form .hint {
+  margin: 0;
+}
+
+.pick-card h3 {
+  font-size: 1.05rem;
+}
+
+.pick-name {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.pick-qty {
+  font-weight: 700;
+}
+
+.pick-actions {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 6px;
+}
+
+.pick-card > .btn,
+.pick-actions .btn,
+.quick-add .btn {
+  width: 100%;
+  min-height: 44px;
+}
+
+.pick-actions .btn {
+  padding: 6px 4px;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.pick-form summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pick-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pick-fields .btn {
+  width: 100%;
+  min-height: 44px;
+}
+
+.item-marks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 0 auto;
 }
 
 .btn-search-samsclub {

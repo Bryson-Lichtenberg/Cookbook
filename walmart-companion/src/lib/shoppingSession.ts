@@ -109,6 +109,7 @@ function parseSessionItem(value: unknown): SessionItem | null {
   if (typeof value.searchOverride === 'string') item.searchOverride = value.searchOverride;
   if (isRetailer(value.retailer)) item.retailer = value.retailer;
   if (typeof value.lastSearchedAt === 'string') item.lastSearchedAt = value.lastSearchedAt;
+  if (typeof value.addedToCartAt === 'string') item.addedToCartAt = value.addedToCartAt;
   if (typeof value.updatedAt === 'string') item.updatedAt = value.updatedAt;
   return item;
 }
@@ -441,6 +442,29 @@ export function setRetailer(
   if (retailer === null) delete next.retailer;
   else next.retailer = retailer;
   return touch(session, now, { statuses: { ...session.statuses, [itemId]: next } });
+}
+
+/**
+ * Marks each listed item Got it, using the same per-item transitions as `applyStatus`
+ * (including moving to the summary when the last pending item is finished), and records the tap.
+ */
+export function markAddedToCart(session: BrowserSession, itemIds: readonly string[], now: string): BrowserSession {
+  const wanted = new Set(itemIds);
+  let next = session;
+  for (const item of session.items) {
+    if (!wanted.has(item.id)) continue;
+    next = applyStatus(next, item.id, 'got-it', now);
+    const current = next.statuses[item.id];
+    if (!current) continue;
+    next = {
+      ...next,
+      statuses: {
+        ...next.statuses,
+        [item.id]: { ...current, addedToCartAt: now },
+      },
+    };
+  }
+  return next;
 }
 
 /** Records the search tap. Does not change status. */

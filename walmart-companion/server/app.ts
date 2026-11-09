@@ -14,6 +14,7 @@ import { isApiResponseError } from './errors.ts';
 import { SECURITY_HEADERS, sendEmpty, sendJson } from './headers.ts';
 import { createMealPlan } from './mealPlan.ts';
 import { createMealieClient, isMealieError } from './mealie.ts';
+import { createProductPicks } from './productPicks.ts';
 import { createRecipeIndex } from './recipes.ts';
 import { handleStatic } from './static.ts';
 
@@ -31,6 +32,8 @@ export type AppConfig = {
   warmRecipeIndex?: boolean;
   now?: () => number;
   log?: (line: string) => void;
+  /** Test hook. Production follows walmrt.us redirects and never fetches store pages. */
+  resolveRedirect?: (url: string) => Promise<string | null>;
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,7 +67,9 @@ type RouteKind =
   | 'meal-plan-recipe'
   | 'meal-plan-order'
   | 'meal-plan-reset'
-  | 'meal-plan-grocery';
+  | 'meal-plan-grocery'
+  | 'product-picks'
+  | 'product-picks-remove';
 
 type KnownRoute = {
   allow: readonly string[];
@@ -100,6 +105,12 @@ export function createApp(config: AppConfig): http.Server {
     log: (line) => log(redact(line)),
     recipes,
     mealie,
+  });
+  const productPicks = createProductPicks({
+    stateDir: config.stateDir,
+    now,
+    log: (line) => log(redact(line)),
+    resolveRedirect: config.resolveRedirect,
   });
   if (config.warmRecipeIndex) void recipes.warm();
 
@@ -211,6 +222,11 @@ export function createApp(config: AppConfig): http.Server {
         sendJson(res, 200, await mealPlan.get());
         return;
       }
+      if (route.kind === 'product-picks' && method === 'GET') {
+        drain(req);
+        sendJson(res, 200, await productPicks.get());
+        return;
+      }
       if (route.kind === 'meal-plan-reset') {
         const body = await readLimitedJson(req, MAX_JSON_BODY, true);
         if (!body.ok) {
@@ -240,6 +256,14 @@ export function createApp(config: AppConfig): http.Server {
       }
       if (route.kind === 'meal-plan-order') {
         sendJson(res, 200, await mealPlan.reorder(body.value));
+        return;
+      }
+      if (route.kind === 'product-picks') {
+        sendJson(res, 200, await productPicks.save(body.value));
+        return;
+      }
+      if (route.kind === 'product-picks-remove') {
+        sendJson(res, 200, await productPicks.remove(body.value));
         return;
       }
       sendJson(res, 200, await mealPlan.grocery(body.value));
@@ -364,6 +388,8 @@ function matchRoute(pathname: string): KnownRoute | null {
   if (pathname === '/api/meal-plan/order') return { kind: 'meal-plan-order', allow: ['PUT'] };
   if (pathname === '/api/meal-plan/reset') return { kind: 'meal-plan-reset', allow: ['POST'] };
   if (pathname === '/api/meal-plan/grocery-list') return { kind: 'meal-plan-grocery', allow: ['POST'] };
+  if (pathname === '/api/product-picks/remove') return { kind: 'product-picks-remove', allow: ['POST'] };
+  if (pathname === '/api/product-picks') return { kind: 'product-picks', allow: ['GET', 'POST'] };
   const planRecipe = /^\/api\/meal-plan\/recipes\/([^/]+)$/.exec(pathname);
   if (planRecipe?.[1]) return { kind: 'meal-plan-recipe', allow: ['PATCH', 'DELETE'], id: planRecipe[1] };
   return null;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Retailer, ShoppingItemsResponse, ShoppingListSummary } from '../shared/types.ts';
+import type { ProductPick, Retailer, ShoppingItem, ShoppingItemsResponse, ShoppingListSummary } from '../shared/types.ts';
 import {
   ClientError,
   explainError,
@@ -24,6 +24,7 @@ import {
   goBack,
   isUnchanged,
   jumpTo,
+  markAddedToCart,
   markFetched,
   markSearched,
   openSavedSession,
@@ -43,6 +44,8 @@ import {
   saveRetailerPrefs,
   type RetailerPrefs,
 } from './lib/retailerPrefs.ts';
+import { getProductPicks, removeProductPick, saveProductPick } from './lib/productPicksApi.ts';
+import { pickSaveKey } from './lib/productPicks.ts';
 import { DEFAULT_RETAILER } from './lib/retailers.ts';
 import { deleteSession, loadLastSession, loadSession, saveSession } from './lib/storage.ts';
 import { loadNavMode, saveNavMode, type NavMode } from './lib/walmartNav.ts';
@@ -142,6 +145,7 @@ export function ShopApp({
   const [update, setUpdate] = useState<ShoppingItemsResponse | null>(null);
   const [listGone, setListGone] = useState(false);
   const [prefs, setPrefs] = useState<RetailerPrefs>(() => loadRetailerPrefs());
+  const [picks, setPicks] = useState<ProductPick[]>([]);
 
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -150,6 +154,7 @@ export function ShopApp({
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const lastCheckRef = useRef(0);
+  const picksEpoch = useRef(0);
 
   function commit(next: BrowserSession) {
     sessionRef.current = next;
@@ -268,6 +273,28 @@ export function ShopApp({
   useEffect(() => {
     onAuthChange?.(auth === 'in');
   }, [auth, onAuthChange]);
+
+  useEffect(() => {
+    if (auth !== 'in') {
+      setPicks((current) => (current.length === 0 ? current : []));
+      return;
+    }
+    const epoch = picksEpoch.current + 1;
+    picksEpoch.current = epoch;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await getProductPicks();
+        if (cancelled || epoch !== picksEpoch.current) return;
+        setPicks(data.picks);
+      } catch {
+        // Optional feature: keep the current list and do not surface an error.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [auth, signInNonce]);
 
   useEffect(() => {
     if (signInNonce === 0) return;
@@ -603,6 +630,38 @@ export function ShopApp({
     commit(markSearched(current, itemId, now()));
   }
 
+  function replacePicks(next: ProductPick[]) {
+    picksEpoch.current += 1;
+    setPicks(next);
+  }
+
+  async function onSavePick(item: ShoppingItem, link: string, quantity: number): Promise<ProductPick> {
+    const key = pickSaveKey(item);
+    if (!key) throw new ClientError('bad_request', 'That request was not valid.', 400);
+    const response = await saveProductPick({ key, itemName: item.name, link, quantity });
+    replacePicks(response.picks);
+    return response.pick;
+  }
+
+  async function onForgetPick(pick: ProductPick): Promise<void> {
+    const response = await removeProductPick({ key: pick.key, retailer: pick.retailer });
+    replacePicks(response.picks);
+  }
+
+  function onAddToCart(itemIds: readonly string[]) {
+    const current = sessionRef.current;
+    if (!current || itemIds.length === 0) return;
+    const next = markAddedToCart(current, itemIds, now());
+    commit(next);
+    const count = itemIds.length;
+    const noun = count === 1 ? 'item' : 'items';
+    setBanner(
+      `Sent ${count} ${noun} to your Walmart cart and marked them Got it. Check the cart for anything Walmart couldn't add.`,
+    );
+    setOverview(false);
+    move(next.view === 'summary' ? { kind: 'summary' } : { kind: 'shop' });
+  }
+
   function onSummary() {
     const current = sessionRef.current;
     if (!current) return;
@@ -680,6 +739,7 @@ export function ShopApp({
       <ShopPage
         session={session}
         prefs={prefs}
+        picks={picks}
         busy={busy !== null}
         overview={overview}
         onPhrase={onPhrase}
@@ -687,6 +747,9 @@ export function ShopApp({
         onRetailer={onRetailer}
         onRemember={onRemember}
         onSearch={onSearch}
+        onSavePick={onSavePick}
+        onForgetPick={onForgetPick}
+        onAddToCart={onAddToCart}
         onGotIt={() => onMark('got-it')}
         onSkip={() => onMark('skipped')}
         onBack={onBackItem}
@@ -701,10 +764,12 @@ export function ShopApp({
       <SummaryPage
         session={session}
         prefs={prefs}
+        picks={picks}
         navMode={navMode}
         onReview={onReview}
         onFinishPending={onFinishPending}
         onNewSession={onNewSession}
+        onAddToCart={onAddToCart}
       />
     );
   } else {

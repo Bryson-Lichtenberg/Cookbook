@@ -19,6 +19,7 @@ const API_ERROR_CODES = [
   'recipe_not_found',
   'plan_empty',
   'grocery_list_gone',
+  'invalid_product_link',
   'method_not_allowed',
   'forbidden_origin',
   'mealie_auth_failed',
@@ -37,6 +38,7 @@ const API_TEXT: Record<ApiErrorCode, string> = {
   recipe_not_found: 'That recipe is no longer in Mealie.',
   plan_empty: 'Add at least one meal to the plan first.',
   grocery_list_gone: 'The grocery list for this plan was deleted in Mealie.',
+  invalid_product_link: 'That link could not be used.',
   method_not_allowed: 'That action is not allowed.',
   forbidden_origin: 'The request was blocked because the page origin does not match.',
   mealie_auth_failed: 'Mealie refused the server credentials. Check the companion server setup.',
@@ -118,8 +120,9 @@ function codeForStatus(status: number): ApiErrorCode | 'bad_response' {
 function messageFor(kind: ClientErrorKind, serverMessage?: string, retryAfterSeconds?: number): string {
   if (kind === 'network') return NETWORK_ERROR_TEXT;
   if (kind === 'bad_response') return UNEXPECTED_RESPONSE_TEXT;
-  const base = apiErrorText(kind, retryAfterSeconds);
   const extra = serverMessage?.trim();
+  if (kind === 'invalid_product_link' && extra) return extra;
+  const base = apiErrorText(kind, retryAfterSeconds);
   if (!extra || extra === base) return base;
   return `${base} (${extra})`;
 }
