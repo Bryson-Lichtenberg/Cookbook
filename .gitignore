@@ -21,3 +21,4 @@ hardware/cores3-voice/toolchain/
 hardware/cores3-voice/upstream/
 hardware/cores3-voice/wifi.env
 hardware/cores3-voice/openai.env
+hardware/cores3-voice/chef.env

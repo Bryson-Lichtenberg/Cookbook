@@ -31,6 +31,7 @@
 #define SAMPLE_RATE        16000
 #define SILENCE_TIMEOUT_MS 20000
 #define STALE_STATE_MS     60000
+#define TOOL_HOLD_MS       45000
 #define GOODBYE_MAX_MS     10000
 #define GOODBYE_TAIL_MS    700
 #define CONTROL_PERIOD_MS  100
@@ -73,6 +74,8 @@ static volatile bool audio_playing;
 static volatile bool end_requested;
 static volatile bool goodbye_started;
 static volatile int64_t end_requested_ms;
+static volatile bool tool_pending;
+static volatile int64_t tool_pending_since;
 
 static SemaphoreHandle_t play_lock;
 static volatile bool interrupt_drop;
@@ -385,6 +388,7 @@ static void call_begin(void)
     audio_playing = false;
     end_requested = false;
     goodbye_started = false;
+    tool_pending = false;
     hold_logged = false;
     last_activity_ms = now_ms();
     state = STATE_IN_CALL;
@@ -409,7 +413,10 @@ static void check_call(bool tapped)
         }
         return;
     }
-    bool busy = user_speaking || response_active || audio_playing;
+    if (tool_pending && now - tool_pending_since >= TOOL_HOLD_MS) {
+        tool_pending = false;
+    }
+    bool busy = user_speaking || response_active || audio_playing || tool_pending;
     if (busy && quiet >= 15000 && !hold_logged) {
         hold_logged = true;
         ESP_LOGW(TAG, "Call still open after %" PRId64 " ms quiet (user=%d response=%d audio=%d)",
@@ -511,6 +518,13 @@ void conversation_request_end(void)
     end_requested = true;
 }
 
+void conversation_note_backend_tool(void)
+{
+    tool_pending = true;
+    tool_pending_since = now_ms();
+    last_activity_ms = now_ms();
+}
+
 void conversation_on_server_event(const char *type)
 {
     last_activity_ms = now_ms();
@@ -522,6 +536,9 @@ void conversation_on_server_event(const char *type)
     } else if (strcmp(type, "input_audio_buffer.speech_stopped") == 0) {
         user_speaking = false;
     } else if (strcmp(type, "response.created") == 0) {
+        if (tool_pending) {
+            tool_pending = false;
+        }
         interrupt_release_for_new_response();
         response_active = true;
         response_started_ms = now_ms();

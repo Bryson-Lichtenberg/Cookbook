@@ -67,6 +67,9 @@ function parseConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerConfig }
       ? path.resolve(fileURLToPath(new URL('../state/', import.meta.url)))
       : path.resolve(env.STATE_DIR);
 
+  const chefConfig = readChef(env);
+  if (!chefConfig.ok) return chefConfig;
+
   return {
     ok: true,
     config: {
@@ -81,6 +84,48 @@ function parseConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerConfig }
       mealieWriteTimeoutMs: 30_000,
       host,
       port: port.port,
+      ...(chefConfig.chef ? { chef: chefConfig.chef } : {}),
+    },
+  };
+}
+
+const CHEF_MODELS = new Set(['gpt-realtime-2', 'gpt-realtime-2.1']);
+const CHEF_VOICES = new Set(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
+const CHEF_EAGERNESS = new Set(['low', 'medium', 'high', 'auto']);
+
+function readChef(
+  env: NodeJS.ProcessEnv,
+): { ok: true; chef?: ServerConfig['chef'] } | { ok: false; message: string } {
+  const flag = (env.CHEF_ENABLED ?? '').trim().toLowerCase();
+  if (flag === '' || flag === 'false' || flag === '0' || flag === 'no') return { ok: true };
+  if (flag !== 'true' && flag !== '1' && flag !== 'yes') {
+    return { ok: false, message: 'CHEF_ENABLED must be true or false' };
+  }
+  const apiKey = (env.OPENAI_API_KEY ?? '').trim();
+  const deviceToken = (env.CHEF_DEVICE_TOKEN ?? '').trim();
+  if (!apiKey || !deviceToken) {
+    return { ok: false, message: 'CHEF_ENABLED requires OPENAI_API_KEY and CHEF_DEVICE_TOKEN' };
+  }
+  if (/\s/.test(apiKey) || apiKey.length > 256) {
+    return { ok: false, message: 'OPENAI_API_KEY must be a single token' };
+  }
+  if (deviceToken.length < 32 || deviceToken.length > 128 || !/^[A-Za-z0-9_-]+$/.test(deviceToken)) {
+    return { ok: false, message: 'CHEF_DEVICE_TOKEN must be 32 to 128 letters, numbers, underscores, or hyphens' };
+  }
+  const model = (env.CHEF_REALTIME_MODEL ?? 'gpt-realtime-2.1').trim();
+  if (!CHEF_MODELS.has(model)) return { ok: false, message: 'CHEF_REALTIME_MODEL must be gpt-realtime-2 or gpt-realtime-2.1' };
+  const voice = (env.CHEF_VOICE ?? 'alloy').trim();
+  if (!CHEF_VOICES.has(voice)) return { ok: false, message: 'CHEF_VOICE is not a supported realtime voice' };
+  const eagerness = (env.CHEF_EAGERNESS ?? 'low').trim();
+  if (!CHEF_EAGERNESS.has(eagerness)) return { ok: false, message: 'CHEF_EAGERNESS must be low, medium, high, or auto' };
+  return {
+    ok: true,
+    chef: {
+      openAiApiKey: apiKey,
+      deviceToken,
+      model,
+      voice,
+      eagerness: eagerness as 'low' | 'medium' | 'high' | 'auto',
     },
   };
 }

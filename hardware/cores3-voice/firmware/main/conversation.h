@@ -44,6 +44,11 @@ void conversation_request_end(void);
 void conversation_on_server_event(const char *type);
 
 /**
+ * @brief  A private tool is running on the companion. Hold the idle hang-up.
+ */
+void conversation_note_backend_tool(void);
+
+/**
  * @brief  Report that the WebRTC connection failed or dropped
  */
 void conversation_on_call_dropped(void);

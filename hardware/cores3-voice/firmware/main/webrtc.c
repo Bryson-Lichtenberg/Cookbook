@@ -62,39 +62,9 @@ static esp_webrtc_handle_t webrtc  = NULL;
 static class_t            *classes = NULL;
 static char                last_function_call_id[64] = {0};
 
-static int set_light_on_off(attribute_t *attr)
-{
-    printf("Light set to %s\n", attr->b_state ? "ON" : "OFF");
-    return 0;
-}
-
-static int set_light_color_red(attribute_t *attr)
-{
-    printf("Red set to %d\n", attr->i_value);
-    return 0;
-}
-
-static int set_light_color_blue(attribute_t *attr)
-{
-    printf("Blue set to %d\n", attr->i_value);
-    return 0;
-}
-
-static int set_light_color_green(attribute_t *attr)
-{
-    printf("Green set to %d\n", attr->i_value);
-    return 0;
-}
-
 static int set_speaker_volume(attribute_t *attr)
 {
     printf("Volume set to %d\n", attr->i_value);
-    return 0;
-}
-
-static int set_door_state(attribute_t *attr)
-{
-    printf("Door is %s\n", attr->b_state ? "Opened" : "Closed");
     return 0;
 }
 
@@ -118,80 +88,6 @@ static class_t *build_volume_class(void)
     vol->attr_list = vol_attrs;
     vol->attr_num = ELEMS(vol_attrs);
     return vol;
-}
-
-static class_t *build_door_class(void)
-{
-    class_t *vol = (class_t *)calloc(1, sizeof(class_t));
-    if (vol == NULL) {
-        return NULL;
-    }
-    static attribute_t vol_attrs[] = {
-        {
-            .name = "open",
-            .desc = "Open or close the door",
-            .type = ATTRIBUTE_TYPE_BOOL,
-            .control = set_door_state,
-            .required = true,
-        },
-    };
-    vol->name = "OpenDoor";
-    vol->desc = "Toggle the door state to open or close";
-    vol->attr_list = vol_attrs;
-    vol->attr_num = ELEMS(vol_attrs);
-    return vol;
-}
-
-static class_t *build_light_class(void)
-{
-    class_t *light = (class_t *)calloc(1, sizeof(class_t));
-    if (light == NULL) {
-        return NULL;
-    }
-    static attribute_t light_color[] = {
-        {
-            .name = "red",
-            .desc = "Red value in the range of 0-255",
-            .type = ATTRIBUTE_TYPE_INT,
-            .control = set_light_color_red,
-            .required = true,
-        },
-        {
-            .name = "green",
-            .desc = "Green value in the range of 0-255",
-            .type = ATTRIBUTE_TYPE_INT,
-            .control = set_light_color_green,
-            .required = true,
-        },
-        {
-            .name = "blue",
-            .desc = "Blue value in the range of 0-255",
-            .control = set_light_color_blue,
-            .type = ATTRIBUTE_TYPE_INT,
-            .required = true,
-        },
-    };
-    static attribute_t light_attrs[] = {
-        {
-            .name = "LightState",
-            .desc = "New light state (true or false is expected)",
-            .type = ATTRIBUTE_TYPE_BOOL,
-            .control = set_light_on_off,
-            .required = true,
-        },
-        {
-            .name = "LightColor",
-            .desc = "Set light color of red, green and blue",
-            .type = ATTRIBUTE_TYPE_PARENT,
-            .attr_list = light_color,
-            .attr_num = ELEMS(light_color),
-        },
-    };
-    light->name = "SetLightState";
-    light->desc = "Changes the state of the light";
-    light->attr_list = light_attrs;
-    light->attr_num = ELEMS(light_attrs);
-    return light;
 }
 
 static class_t *build_end_class(void)
@@ -222,56 +118,9 @@ static int build_classes(void)
     if (build_once) {
         return 0;
     }
-    add_class(build_light_class());
     add_class(build_volume_class());
-    add_class(build_door_class());
     add_class(build_end_class());
     build_once = true;
-    return 0;
-}
-
-static char *get_attr_type(attribute_type_t type)
-{
-    if (type == ATTRIBUTE_TYPE_BOOL) {
-        return "boolean";
-    }
-    if (type == ATTRIBUTE_TYPE_INT) {
-        return "integer";
-    }
-    if (type == ATTRIBUTE_TYPE_PARENT) {
-        return "object";
-    }
-    return "";
-}
-
-static int add_parent_attribute(cJSON *parent, attribute_t *attr)
-{
-    cJSON *properties = cJSON_CreateObject();
-    cJSON_AddItemToObject(parent, "properties", properties);
-    int require_num = 0;
-    for (int i = 0; i < attr->attr_num; i++) {
-        attribute_t *sub_attr = &attr->attr_list[i];
-        cJSON *prop = cJSON_CreateObject();
-        cJSON_AddItemToObject(properties, sub_attr->name, prop);
-        cJSON_AddStringToObject(prop, "type", get_attr_type(sub_attr->type));
-        cJSON_AddStringToObject(prop, "description", sub_attr->desc);
-        if (sub_attr->type == ATTRIBUTE_TYPE_PARENT) {
-            add_parent_attribute(prop, sub_attr);
-        }
-        if (sub_attr->required) {
-            require_num++;
-        }
-    }
-    if (require_num) {
-        cJSON *requires = cJSON_CreateArray();
-        for (int i = 0; i < attr->attr_num; i++) {
-            attribute_t *sub_attr = &attr->attr_list[i];
-            if (sub_attr->required) {
-                cJSON_AddItemToArray(requires, cJSON_CreateString(sub_attr->name));
-            }
-        }
-        cJSON_AddItemToObject(parent, "required", requires);
-    }
     return 0;
 }
 
@@ -284,7 +133,8 @@ static int send_datachannel_json(cJSON *root)
     if (json_string == NULL) {
         return -1;
     }
-    printf("Begin to send json:%s\n", json_string);
+    const cJSON *event_type = cJSON_GetObjectItemCaseSensitive(root, "type");
+    ESP_LOGI(TAG, "Send data channel %s", cJSON_IsString(event_type) ? event_type->valuestring : "?");
     int ret = esp_webrtc_send_custom_data(webrtc, ESP_WEBRTC_CUSTOM_DATA_VIA_DATA_CHANNEL,
                                           (uint8_t *)json_string, strlen(json_string));
     free(json_string);
@@ -344,83 +194,6 @@ static void log_session_updated(cJSON *root)
              cJSON_IsString(eagerness) ? eagerness->valuestring : "?",
              cJSON_IsBool(create_response) ? (cJSON_IsTrue(create_response) ? "true" : "false") : "?",
              cJSON_IsBool(interrupt_response) ? (cJSON_IsTrue(interrupt_response) ? "true" : "false") : "?");
-}
-
-/*
- * OpenAI Realtime GA no longer accepts beta fields like session.modalities /
- * response.modalities. Use session.type=realtime and output_modalities instead.
- * Turn detection is session.audio.input.turn_detection.
- * Docs: https://developers.openai.com/api/docs/guides/realtime-vad
- */
-static int send_function_desc(void)
-{
-    if (classes == NULL || webrtc == NULL) {
-        return 0;
-    }
-    cJSON *root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "type", "session.update");
-    cJSON *session = cJSON_CreateObject();
-    cJSON_AddItemToObject(root, "session", session);
-
-    cJSON_AddStringToObject(session, "type", "realtime");
-    cJSON *modalities = cJSON_CreateArray();
-    /* GA: ["audio"] gives spoken audio + transcript; ["audio","text"] is rejected */
-    cJSON_AddItemToArray(modalities, cJSON_CreateString("audio"));
-    cJSON_AddItemToObject(session, "output_modalities", modalities);
-    cJSON_AddStringToObject(session, "instructions",
-                            "You are helpful and have some tools installed. "
-                            "In the tools you have the ability to control a light bulb, "
-                            "change speaker volume and open or close a door. "
-                            "Prefer calling tools when the user asks for those actions. "
-                            "When the user indicates they are done talking, call EndConversation "
-                            "first, then say a goodbye of a few words after it returns.");
-    cJSON_AddStringToObject(session, "tool_choice", "auto");
-    add_turn_detection(session);
-
-    cJSON *tools = cJSON_CreateArray();
-    cJSON_AddItemToObject(session, "tools", tools);
-
-    class_t *iter = classes;
-    while (iter) {
-        cJSON *tool = cJSON_CreateObject();
-        cJSON_AddItemToArray(tools, tool);
-        cJSON_AddStringToObject(tool, "type", "function");
-        cJSON_AddStringToObject(tool, "name", iter->name);
-        cJSON_AddStringToObject(tool, "description", iter->desc);
-        cJSON *parameters = cJSON_CreateObject();
-        cJSON_AddItemToObject(tool, "parameters", parameters);
-        cJSON_AddStringToObject(parameters, "type", "object");
-        cJSON *properties = cJSON_CreateObject();
-        cJSON_AddItemToObject(parameters, "properties", properties);
-        int require_num = 0;
-        for (int i = 0; i < iter->attr_num; i++) {
-            attribute_t *attr = &iter->attr_list[i];
-            cJSON *prop = cJSON_CreateObject();
-            cJSON_AddItemToObject(properties, attr->name, prop);
-            cJSON_AddStringToObject(prop, "type", get_attr_type(attr->type));
-            cJSON_AddStringToObject(prop, "description", attr->desc);
-            if (attr->type == ATTRIBUTE_TYPE_PARENT) {
-                add_parent_attribute(prop, attr);
-            }
-            if (attr->required) {
-                require_num++;
-            }
-        }
-        if (require_num) {
-            cJSON *requires = cJSON_CreateArray();
-            for (int i = 0; i < iter->attr_num; i++) {
-                attribute_t *attr = &iter->attr_list[i];
-                if (attr->required) {
-                    cJSON_AddItemToArray(requires, cJSON_CreateString(attr->name));
-                }
-            }
-            cJSON_AddItemToObject(parameters, "required", requires);
-        }
-        iter = iter->next;
-    }
-    int ret = send_datachannel_json(root);
-    cJSON_Delete(root);
-    return ret;
 }
 
 static int match_and_execute(cJSON *cur, attribute_t *attr)
@@ -504,8 +277,13 @@ static int execute_function_call(const char *name, const char *arguments, const 
         strncpy(last_function_call_id, call_id, sizeof(last_function_call_id) - 1);
         last_function_call_id[sizeof(last_function_call_id) - 1] = 0;
     }
-    printf("Function Call name=%s call_id=%s args=%s\n",
-           name, call_id ? call_id : "(none)", arguments);
+    ESP_LOGI(TAG, "Function call %s", name);
+
+    /* Recipe and meal-plan tools belong to the companion sideband. Answering them here would run them twice. */
+    if (strcmp(name, END_CONVERSATION_TOOL) != 0 && strcmp(name, "SetVolume") != 0) {
+        conversation_note_backend_tool();
+        return 0;
+    }
 
     if (strcmp(name, END_CONVERSATION_TOOL) == 0) {
         conversation_request_end();
@@ -562,9 +340,9 @@ static int process_json(const char *json_data)
 
     if (strcmp(type->valuestring, "error") == 0 ||
         strcmp(type->valuestring, "invalid_request_error") == 0) {
-        char *payload = cJSON_PrintUnformatted(root);
-        ESP_LOGE(TAG, "Realtime error: %s", payload ? payload : "(null)");
-        free(payload);
+        const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
+        const cJSON *code = error ? cJSON_GetObjectItemCaseSensitive(error, "code") : NULL;
+        ESP_LOGE(TAG, "Realtime error code=%s", cJSON_IsString(code) ? code->valuestring : "?");
         cJSON_Delete(root);
         return -1;
     }
@@ -620,27 +398,10 @@ static int process_json(const char *json_data)
 
 static int webrtc_data_handler(esp_webrtc_custom_data_via_t via, uint8_t *data, int size, void *ctx)
 {
+    (void)via;
+    (void)size;
+    (void)ctx;
     process_json((const char *)data);
-
-    cJSON *root = cJSON_Parse((const char *)data);
-    if (!root) {
-        return -1;
-    }
-    char *payload = cJSON_PrintUnformatted(root);
-    if (payload) {
-        char *text = strstr(payload, "transcript\":");
-        if (text) {
-            text += strlen("transcript\":");
-            char *start = strchr(text, '"');
-            char *end = start ? strchr(start + 1, '"') : NULL;
-            if (end) {
-                start++;
-                printf("Transcript: %.*s\n", (int)(end - start), start);
-            }
-        }
-        free(payload);
-    }
-    cJSON_Delete(root);
     return 0;
 }
 
@@ -686,9 +447,8 @@ static int webrtc_event_handler(esp_webrtc_event_t *event, void *ctx)
         esp_peer_create_data_channel(peer_handle, &cfg);
     }
     if (event->type == ESP_WEBRTC_EVENT_DATA_CHANNEL_OPENED) {
-        /* Register tools first, then ask for the greeting response */
-        send_function_desc();
-        send_response("Greet the user briefly and say: How can I help?");
+        /* Tools and instructions are already on the session. The companion attached them before returning SDP. */
+        send_response("Greet the user briefly as Chef and ask how you can help with meals.");
     }
     return 0;
 }
@@ -800,7 +560,8 @@ int start_webrtc(void)
         .ice_use_lite_mode = true,
     };
     openai_signaling_cfg_t openai_cfg = {
-        .token = OPENAI_API_KEY,
+        .base_url = CHEF_COMPANION_URL,
+        .device_token = CHEF_DEVICE_TOKEN,
         .model = active_model,
         .voice = OPENAI_DEFAULT_VOICE,
     };

@@ -36,9 +36,10 @@ void init_board(void);
  * @note   Details see: https://platform.openai.com/docs/guides/realtime-webrtc
  */
 typedef struct {
-   char *token; /*!< OpenAI token */
-   char *model; /*!< Realtime model to use */
-   char *voice; /*!< Voice to select */
+   char *base_url;     /*!< Companion origin, for example http://192.168.1.10:9926 */
+   char *device_token; /*!< Chef device credential. Not an OpenAI key. */
+   char *model;        /*!< Realtime model the companion should request */
+   char *voice;        /*!< Voice to select */
 } openai_signaling_cfg_t;
 
 /**

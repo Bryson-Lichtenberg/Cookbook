@@ -1,6 +1,6 @@
 # CoreS3 Chef — technical baseline
 
-Status of the flashed M5Stack CoreS3 voice proof, as of the `cores3-voice` branch. This is a hardware conversation prototype. It does not search Mealie, build a meal plan, or shop.
+Status of the flashed M5Stack CoreS3 voice assistant on the `chef-integration` branch. Wake word, audio, and turn-taking are unchanged. Recipe search, the Meal Plan, and the grocery list run on the companion. See `walmart-companion/docs/CHEF.md`.
 
 The files under `hardware/cores3-voice/firmware/` are the maintained copy. `scripts/build-flash.sh` copies them over Espressif's `openai_demo` on every build. The demo itself is cloned by `scripts/setup.sh` to `hardware/cores3-voice/upstream/` at `dc3ab928137916d7b214a9a8ffe52e0e81794471` and is gitignored, because that tree holds the Wi-Fi password and the compiled API key. Paths below that start with `upstream/` exist only after setup.
 
@@ -8,24 +8,25 @@ The files under `hardware/cores3-voice/firmware/` are the maintained copy. `scri
 
 `gpt-realtime-2.1`, voice `alloy`.
 
-Defined in `firmware/main/common.h` as `OPENAI_DEFAULT_MODEL` and `OPENAI_DEFAULT_VOICE`. `firmware/main/webrtc.c` passes both into the signaling config. The client-secret request body in upstream `main/openai_signaling.c` (`build_session_config`) sends `session.type = "realtime"` and `session.model`. The console command `model gpt-realtime-2` or `model gpt-realtime-2.1` changes the model used the next time a call starts. It does not switch a call that is already open.
+Defined in `firmware/main/common.h` as `OPENAI_DEFAULT_MODEL` and `OPENAI_DEFAULT_VOICE`. The companion creates the Realtime call with that model unless the board sends `X-Chef-Model: gpt-realtime-2` or `gpt-realtime-2.1`. The console command `model` changes the header used the next time a call starts. It does not switch a call that is already open. Voice and semantic VAD eagerness (`low` by default) are set by the companion.
 
 ## 2. API and transport
 
-Speech-to-speech over WebRTC, using the Realtime GA HTTP calls:
+Speech-to-speech over WebRTC. The board does not hold an OpenAI key.
 
-1. `POST https://api.openai.com/v1/realtime/client_secrets` with the long-lived API key. The body is only model, voice, and `type: realtime`.
-2. `POST https://api.openai.com/v1/realtime/calls` with the returned ephemeral token and the device's SDP offer. The response SDP is the answer.
+1. The board `POST`s its SDP offer to `CHEF_COMPANION_URL/api/chef/calls` with `Authorization: Bearer <CHEF_DEVICE_TOKEN>`.
+2. The companion creates `POST https://api.openai.com/v1/realtime/calls` with the server key, reads the `Location` call id, and attaches `wss://api.openai.com/v1/realtime?call_id=...`.
+3. After `session.updated`, the companion returns the SDP answer. Media stays a direct WebRTC path from the board to OpenAI.
 
-Audio is an Opus media track. Control events use an SCTP data channel labeled `oai-events` (`ESP_WEBRTC_EVENT_DATA_CHANNEL_CONNECTED` in `firmware/main/webrtc.c`). There is no WebSocket and no separate transcription request.
+Audio is an Opus media track. The board still opens the `oai-events` data channel, uses it for `EndConversation` and `SetVolume`, and ignores Chef tool calls. The companion sideband owns those. Serial logs do not print the device token, the API key, or transcripts.
 
 ## 3. Pipeline shape
 
-This is realtime speech-to-speech. The device does not run whisper, a text chat model, or a text-to-speech step. Opus audio goes to `gpt-realtime-2.1` and Opus audio comes back. Transcripts arrive as data-channel events and are printed; they are not an intermediate hop.
+This is realtime speech-to-speech. The device does not run whisper, a text chat model, or a text-to-speech step. Opus audio goes to `gpt-realtime-2.1` and Opus audio comes back.
 
 ## 4. Who calls OpenAI
 
-The CoreS3 calls OpenAI directly after it joins Wi-Fi. The Mac only builds and flashes. No audio proxy runs on the Mac.
+The CoreS3 still sends and receives audio directly with OpenAI after the companion has created the call. The Mac runs the companion, which holds the API key, the Chef tools, and the Meal Plan. If the companion is down when the wake word fires, the board gets no SDP answer, plays the failure path, and returns to listening.
 
 ## 5. Firmware stack
 
@@ -114,12 +115,9 @@ Codecs: ES7210 ADC (I2C) and AW88298 DAC. Touch: FT5x06 at 8-bit address 0x70, u
 
 ## 12. Credentials
 
-Two secrets, neither committed:
+The OpenAI key is only in `walmart-companion/.env`. `firmware/CMakeLists.txt` does not define `OPENAI_API_KEY`, and `scripts/build-flash.sh` unsets any leftover shell value before cmake. The board compiles in two LAN values from gitignored `hardware/cores3-voice/chef.env`: `CHEF_COMPANION_URL` and `CHEF_DEVICE_TOKEN`. Signaling is `POST /api/chef/calls` with `Authorization: Bearer` that token. `openai.env` is leftover from the prototype and is not loaded by the build.
 
-- OpenAI key: `hardware/cores3-voice/openai.env` (`OPENAI_API_KEY=...`, mode 600, gitignored and cursorignored). `scripts/build-flash.sh` loads it when the variable is unset. Upstream `CMakeLists.txt` fails the build if it is missing and passes it as `add_compile_definitions(OPENAI_API_KEY=...)`. The key is in the flashed app binary.
-- Wi-Fi: `hardware/cores3-voice/wifi.env`, gitignored. `scripts/apply-wifi.sh` writes `WIFI_SSID` and `WIFI_PASSWORD` into upstream `main/settings.h`, which is gitignored with the rest of `upstream/`.
-
-Moving the API key off the device means the board must stop sending `Authorization: Bearer <api key>` itself. A process on the Mac (or the companion server) would call `POST /v1/realtime/client_secrets` and hand the board only the short-lived token, over the LAN, before `POST /v1/realtime/calls`. Today that POST is inside upstream `main/openai_signaling.c` (`fetch_ephemeral_token`) and uses the compiled key. The Wi-Fi password still has to be on the device for it to join the network; moving it is a separate provisioning problem, not required to get the API key off the board.
+Wi-Fi stays in `hardware/cores3-voice/wifi.env`, gitignored. `scripts/apply-wifi.sh` writes `WIFI_SSID` and `WIFI_PASSWORD` into upstream `main/settings.h`, which is gitignored with the rest of `upstream/`. The password still has to be on the device for it to join the network.
 
 ## 13. Build, partitions, tested device
 
@@ -146,9 +144,9 @@ Tested device, also recorded in `device.env`: port `/dev/cu.usbmodem101`, MAC `8
 
 ## Voice quality
 
-Turn taking is now `semantic_vad` with `eagerness: low`, and a barge-in flushes local playback. Echo cancellation stays on mic 1 plus the reference slot (`1 | 4`). The instructions are still the stock light, volume, and door demo plus the goodbye line.
+Turn taking is `semantic_vad` with `eagerness: low`, and a barge-in flushes local playback. Echo cancellation stays on mic 1 plus the reference slot (`1 | 4`). Chef instructions and the recipe, Meal Plan, and grocery tools live on the companion sideband. The board keeps `EndConversation` and `SetVolume`.
 
-`gpt-live-1` is a different product. It does not use `/v1/realtime`. Sessions are `wss://api.openai.com/v1/live/sessions` or Live WebRTC, with `session.start`, PCM at 16 or 24 kHz, and optional delegation to a Responses model for tools ([GPT-Live](https://developers.openai.com/api/docs/models/gpt-live-1), [Live guide](https://developers.openai.com/api/docs/guides/live)). That remains the later transport for the chef, not this milestone.
+The table below is the 9 Nov 2026 check of the prototype that still talked to OpenAI directly. `gpt-live-1` is a different product and is not the Chef transport. Chef uses the same `/v1/realtime` WebRTC call, with the companion attaching `wss://api.openai.com/v1/realtime?call_id=`.
 
 Checked on the flashed board, 9 Nov 2026, from the USB console. The Mac speaker was used for one interrupt. Nobody spoke into the microphone for the quiet and hang-up runs.
 

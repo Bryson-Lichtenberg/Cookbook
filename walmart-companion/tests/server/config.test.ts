@@ -78,6 +78,7 @@ describe('loadConfig', () => {
     expect(result.config?.mealiePublicUrl).toBeUndefined();
     expect(result.config?.recipeIndexTtlMs).toBe(15_000);
     expect(result.config?.mealieWriteTimeoutMs).toBe(30_000);
+    expect(result.config?.chef).toBeUndefined();
 
     const custom = capture(
       validEnv({
@@ -116,5 +117,23 @@ describe('loadConfig', () => {
     expect(bad.code).toBe(1);
     expect(bad.messages).toEqual(['MEALIE_PUBLIC_URL must be an absolute http(s) URL']);
     expect(bad.messages.join('\n')).not.toContain('secret-public');
+  });
+
+  it('keeps Chef off unless asked, and never echoes the device token or API key', () => {
+    const key = 'sk-live-secret-value-should-not-appear';
+    const token = 'device-token-0123456789abcdef0123456789abcdef';
+    const off = capture(validEnv({ OPENAI_API_KEY: key, CHEF_DEVICE_TOKEN: token }));
+    expect(off.config?.chef).toBeUndefined();
+    expect(off.messages.join('\n')).not.toContain(key);
+
+    const missing = capture(validEnv({ CHEF_ENABLED: 'true', OPENAI_API_KEY: key }));
+    expect(missing.code).toBe(1);
+    expect(missing.messages).toEqual(['CHEF_ENABLED requires OPENAI_API_KEY and CHEF_DEVICE_TOKEN']);
+    expect(missing.messages.join('\n')).not.toContain(key);
+
+    const on = capture(validEnv({ CHEF_ENABLED: 'true', OPENAI_API_KEY: key, CHEF_DEVICE_TOKEN: token }));
+    expect(on.code).toBeUndefined();
+    expect(on.messages).toEqual([]);
+    expect(on.config?.chef).toMatchObject({ model: 'gpt-realtime-2.1', voice: 'alloy', eagerness: 'low', openAiApiKey: key, deviceToken: token });
   });
 });

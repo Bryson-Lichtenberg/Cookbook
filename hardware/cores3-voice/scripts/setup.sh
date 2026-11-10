@@ -47,4 +47,4 @@ PY
 
 echo "Toolchain and demo sources are ready."
 echo "Wi-Fi goes in hardware/cores3-voice/wifi.env."
-echo "The OpenAI key is exported in the shell as OPENAI_API_KEY when you are ready to build."
+echo "The OpenAI key stays in walmart-companion/.env. The board uses hardware/cores3-voice/chef.env."

@@ -13,8 +13,9 @@ This folder uses Espressif's maintained `openai_demo` from `esp-webrtc-solution`
 - Flash only `/dev/cu.usbmodem101`, and only after `scripts/check-device.sh` reports ESP32-S3, MAC `80:45:6b:4d:61:24`, and 16 MB flash.
 - The CoreS3 needs a 2.4 GHz Wi-Fi network.
 - Put Wi-Fi in `wifi.env`, copied from `wifi.env.example`. That file is gitignored.
-- Export the OpenAI test key in the shell as `OPENAI_API_KEY`. Do not paste it into chat, `wifi.env`, or any tracked file. The demo compiles that variable into the firmware, so the key will be on the device. Use the limited test key, and do not commit `upstream/` or `toolchain/`.
-- `scripts/setup.sh` installs the toolchain and clones the demo. It does not need the key.
+- The OpenAI key stays in `walmart-companion/.env` (`CHEF_ENABLED=true` and `OPENAI_API_KEY`). Do not put it in firmware, `wifi.env`, or chat.
+- The board only stores the companion URL and `CHEF_DEVICE_TOKEN`, in gitignored `chef.env`. Copy `chef.env.example`. The token is the same value as `CHEF_DEVICE_TOKEN` on the companion.
+- `scripts/setup.sh` installs the toolchain and clones the demo. It does not need a key.
 
 ## Setup
 
@@ -26,13 +27,13 @@ hardware/cores3-voice/scripts/check-device.sh
 cp hardware/cores3-voice/wifi.env.example hardware/cores3-voice/wifi.env
 ```
 
-Edit `wifi.env` locally. Then, in the terminal that will build:
+Edit `wifi.env` and `chef.env` locally. The companion must be running and reachable at `CHEF_COMPANION_URL`. Then:
 
 ```bash
-export OPENAI_API_KEY="your-test-key"
+hardware/cores3-voice/scripts/build-flash.sh
 ```
 
-Say when both are in place. The next command selects the CoreS3 board, checks that the build targets 16 MB flash, and flashes only the verified port.
+That selects the CoreS3 board, checks that the build targets 16 MB flash, and flashes only the verified port.
 
 `CHEF_TECHNICAL_BASELINE.md` records the flashed architecture: model, transport, audio path, wake word, and how a later Chef backend would attach.
 

@@ -158,6 +158,10 @@ The add-to-cart link (`walmartAddToCartUrls` in `shared/productLinks.ts`) is bui
 - The Shop tab is the original shopping app (`ShopApp`), unchanged except for two props: a sign-in signal from the other tabs and a request to open a given list after a grocery build.
 - Plan changes are optimistic in the UI and reconciled with the server response; the plan is re-read when the tab becomes visible.
 
+## Chef
+
+The CoreS3 voice path is documented in `docs/CHEF.md`. `POST /api/chef/calls` takes a device token, not the browser cookie. It is absent (404) unless `CHEF_ENABLED` is set. Chef reads and writes the meal plan only through the `MealPlanService` created in `app.ts`.
+
 ## File ownership
 
 | Path | Owner |

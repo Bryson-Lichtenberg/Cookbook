@@ -12,6 +12,7 @@ import {
 } from './auth.ts';
 import { isApiResponseError } from './errors.ts';
 import { SECURITY_HEADERS, sendEmpty, sendJson } from './headers.ts';
+import { createChefGateway, type ChefSettings } from './chef/gateway.ts';
 import { createMealPlan } from './mealPlan.ts';
 import { createMealieClient, isMealieError } from './mealie.ts';
 import { createProductPicks } from './productPicks.ts';
@@ -34,6 +35,8 @@ export type AppConfig = {
   log?: (line: string) => void;
   /** Test hook. Production follows walmrt.us redirects and never fetches store pages. */
   resolveRedirect?: (url: string) => Promise<string | null>;
+  /** Absent when Chef is off. The browser passcode does not authorize this. */
+  chef?: ChefSettings;
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -113,11 +116,21 @@ export function createApp(config: AppConfig): http.Server {
     resolveRedirect: config.resolveRedirect,
   });
   if (config.warmRecipeIndex) void recipes.warm();
+  const chef = config.chef
+    ? createChefGateway({
+        ...config.chef,
+        recipes,
+        mealPlan,
+        now,
+        log: (line) => log(redact(line)),
+      })
+    : null;
 
   function redact(line: string): string {
     let out = line;
-    for (const secret of [config.mealieToken, config.sessionSecret, config.passcode]) {
-      if (secret.length < 8 || !out.includes(secret)) continue;
+    const secrets = [config.mealieToken, config.sessionSecret, config.passcode, config.chef?.openAiApiKey, config.chef?.deviceToken];
+    for (const secret of secrets) {
+      if (!secret || secret.length < 8 || !out.includes(secret)) continue;
       out = out.split(secret).join('[redacted]');
     }
     return out.replace(/[\r\n]+/g, ' ');
@@ -140,6 +153,20 @@ export function createApp(config: AppConfig): http.Server {
   }
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, requestUrl: URL, method: string): Promise<void> {
+    if (requestUrl.pathname === '/api/chef/calls') {
+      if (!chef) {
+        drain(req);
+        sendJson(res, 404, errorBody('not_found', 'Not found'));
+        return;
+      }
+      if (method !== 'POST') {
+        drain(req);
+        sendJson(res, 405, errorBody('method_not_allowed', 'Method not allowed'), { Allow: 'POST' });
+        return;
+      }
+      await chef.handle(req, res);
+      return;
+    }
     const route = matchRoute(requestUrl.pathname);
     if (!route) {
       drain(req);
@@ -365,6 +392,10 @@ export function createApp(config: AppConfig): http.Server {
     }
     if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
     else socket.destroy();
+  });
+
+  server.on('close', () => {
+    chef?.closeAll();
   });
 
   return server;

@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Build and flash the CoreS3 demo.
-# Loads hardware/cores3-voice/openai.env when OPENAI_API_KEY is not already set.
-# Does not print the API key or the Wi-Fi password.
+# Loads hardware/cores3-voice/chef.env (companion URL and device token).
+# Does not print the device token, any API key, or the Wi-Fi password.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,17 +9,21 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/device.env"
 DEMO="$ROOT/upstream/esp-webrtc-solution/solutions/openai_demo"
 
-if [[ -z "${OPENAI_API_KEY:-}" && -f "$ROOT/openai.env" ]]; then
+if [[ -f "$ROOT/chef.env" ]]; then
   set -a
   # shellcheck disable=SC1091
-  source "$ROOT/openai.env"
+  source "$ROOT/chef.env"
   set +a
 fi
 
-if [[ -z "${OPENAI_API_KEY:-}" ]]; then
-  echo "Save the API key in hardware/cores3-voice/openai.env as a single line: OPENAI_API_KEY=..."
+if [[ -z "${CHEF_COMPANION_URL:-}" || -z "${CHEF_DEVICE_TOKEN:-}" ]]; then
+  echo "Save CHEF_COMPANION_URL and CHEF_DEVICE_TOKEN in hardware/cores3-voice/chef.env"
+  echo "See hardware/cores3-voice/chef.env.example. The OpenAI key stays on the companion."
   exit 1
 fi
+
+# A leftover shell key must not be compiled in. The project CMakeLists no longer reads it.
+unset OPENAI_API_KEY
 
 "$ROOT/scripts/check-device.sh"
 "$ROOT/scripts/apply-wifi.sh"
