@@ -140,24 +140,49 @@ export function fromIndexError(err: unknown): ToolResult {
 
 function resolveByLabel(session: ChefSession, recipes: readonly RecipeSummary[], label: string): ResolvedRecipe {
   const folded = fold(label);
-  const exactDiscussed = session.discussed.filter((item) => fold(item.name) === folded || item.slug === label);
-  if (exactDiscussed.length === 1) {
-    const recipe = recipes.find((item) => item.id === exactDiscussed[0]?.recipeId);
-    if (recipe) return { ok: true, recipe };
-  }
+  const fromLatest = matchDiscussed(session.latest, recipes, label, folded);
+  if (fromLatest) return fromLatest;
+  const fromDiscussed = matchDiscussed(session.discussed, recipes, label, folded);
+  if (fromDiscussed) return fromDiscussed;
+
   const exact = recipes.filter((item) => fold(item.name) === folded || item.slug === label);
   if (exact.length === 1 && exact[0]) return { ok: true, recipe: exact[0] };
   if (exact.length > 1) return ambiguous(exact);
-
-  const discussed = session.discussed.filter((item) => fold(item.name).includes(folded));
-  if (discussed.length === 1) {
-    const recipe = recipes.find((item) => item.id === discussed[0]?.recipeId);
-    if (recipe) return { ok: true, recipe };
-  }
   const partial = recipes.filter((item) => fold(item.name).includes(folded) || item.slug.includes(folded));
   if (partial.length === 1 && partial[0]) return { ok: true, recipe: partial[0] };
   if (partial.length > 1) return ambiguous(partial);
   return { ok: false, result: toolErr('no_matches', `No recipe matches "${label}".`) };
+}
+
+function matchDiscussed(
+  pool: readonly { recipeId: string; slug: string; name: string }[],
+  recipes: readonly RecipeSummary[],
+  label: string,
+  folded: string,
+): ResolvedRecipe | null {
+  const exact = pool.filter((item) => fold(item.name) === folded || item.slug === label);
+  if (exact.length > 1) return ambiguous(namesOf(exact, recipes));
+  if (exact.length === 1) {
+    const recipe = recipes.find((item) => item.id === exact[0]?.recipeId);
+    if (recipe) return { ok: true, recipe };
+  }
+  const partial = pool.filter((item) => fold(item.name).includes(folded));
+  if (partial.length > 1) return ambiguous(namesOf(partial, recipes));
+  if (partial.length === 1) {
+    const recipe = recipes.find((item) => item.id === partial[0]?.recipeId);
+    if (recipe) return { ok: true, recipe };
+  }
+  return null;
+}
+
+function namesOf(
+  pool: readonly { recipeId: string }[],
+  recipes: readonly RecipeSummary[],
+): RecipeSummary[] {
+  return pool.flatMap((item) => {
+    const recipe = recipes.find((candidate) => candidate.id === item.recipeId);
+    return recipe ? [recipe] : [];
+  });
 }
 
 function ambiguous(recipes: readonly RecipeSummary[]): ResolvedRecipe {

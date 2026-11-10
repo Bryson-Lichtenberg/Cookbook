@@ -6,6 +6,7 @@ import { SECURITY_HEADERS, sendJson } from '../headers.ts';
 import { createDeviceGuard } from './deviceAuth.ts';
 import { CHEF_INSTRUCTIONS } from './prompts.ts';
 import { attachChefSideband, nodeChefSocket, type ChefSocketFactory, type Sideband } from './realtime.ts';
+import { noteUserTurn } from './session.ts';
 import { createRealtimeCall, hangupRealtimeCall } from './signaling.ts';
 import { createChefRuntime, SESSION_TOOL_DEFINITIONS } from './tools.ts';
 
@@ -113,6 +114,9 @@ export function createChefGateway(options: ChefGatewayOptions): ChefGateway {
       apiKey: options.openAiApiKey,
       session: sessionBody(model),
       execute: (name, args) => runtime.execute(session, name, args),
+      onUserTurn: (text) => {
+        noteUserTurn(session, text);
+      },
       socketFactory,
       log,
       onClose: () => live.delete(created.callId),
@@ -151,6 +155,7 @@ export function createChefGateway(options: ChefGatewayOptions): ChefGateway {
       audio: {
         output: { voice: options.voice },
         input: {
+          transcription: { model: 'gpt-4o-mini-transcribe' },
           turn_detection: {
             type: 'semantic_vad',
             eagerness: options.eagerness,

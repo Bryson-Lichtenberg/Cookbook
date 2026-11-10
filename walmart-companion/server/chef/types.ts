@@ -8,6 +8,7 @@ export type ToolErrorCode =
   | 'unauthorized'
   | 'not_confirmed'
   | 'proposal_not_found'
+  | 'stale_proposal'
   | 'timeout'
   | 'disconnected';
 

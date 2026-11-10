@@ -15,7 +15,8 @@
     "test:ui": "vitest run --project ui",
     "test:server": "vitest run --project server",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "chef:eval": "node --env-file-if-exists=.env --experimental-strip-types chef-evals/run.ts"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^7.0.1",

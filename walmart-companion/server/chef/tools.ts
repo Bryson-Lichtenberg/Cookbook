@@ -9,7 +9,7 @@ import {
 } from './mealPlanTools.ts';
 import { DEVICE_TOOL_DEFINITIONS } from './prompts.ts';
 import { getRecipeDetails, searchRecipes } from './recipeTools.ts';
-import { createChefSession, type ChefSession } from './session.ts';
+import { createChefSession, noteUserTurn, type ChefSession } from './session.ts';
 import { toolErr, type ChefToolDefinition, type ToolResult } from './types.ts';
 
 const READ_TIMEOUT_MS = 8_000;
@@ -133,6 +133,7 @@ export type ChefRuntimeOptions = {
 
 export type ChefRuntime = {
   openSession: () => ChefSession;
+  noteUserTurn: (session: ChefSession, text: string) => void;
   execute: (session: ChefSession, name: string, args: unknown) => Promise<ToolResult>;
 };
 
@@ -148,8 +149,8 @@ export function createChefRuntime(options: ChefRuntimeOptions): ChefRuntime {
     if (!parsed.ok) return parsed.result;
     const work = dispatch(name, session, parsed.value);
     if (!work) return toolErr('invalid', `Unknown tool ${name}.`);
-    const timeoutMs = MUTATIONS.has(name) ? mutationTimeoutMs : readTimeoutMs;
-    return withTimeout(work, timeoutMs);
+    if (MUTATIONS.has(name)) return work;
+    return withTimeout(work, readTimeoutMs);
   }
 
   function dispatch(name: string, session: ChefSession, args: unknown): Promise<ToolResult> | null {
@@ -157,13 +158,19 @@ export function createChefRuntime(options: ChefRuntimeOptions): ChefRuntime {
     if (name === 'getRecipeDetails') return getRecipeDetails(deps.recipes, session, args);
     if (name === 'getMealPlan') return getMealPlan(deps, session);
     if (name === 'proposeMealPlanChanges') return proposeMealPlanChanges(deps, session, args);
-    if (name === 'applyMealPlanChanges') return applyMealPlanChanges(deps, session, args);
+    if (name === 'applyMealPlanChanges') return applyMealPlanChanges(deps, session, args, mutationTimeoutMs);
     if (name === 'previewGroceryListAction') return previewGroceryListAction(deps, session);
-    if (name === 'buildGroceryList') return buildGroceryList(deps, session, args);
+    if (name === 'buildGroceryList') return buildGroceryList(deps, session, args, mutationTimeoutMs);
     return null;
   }
 
-  return { openSession: createChefSession, execute };
+  return {
+    openSession: createChefSession,
+    noteUserTurn: (session, text) => {
+      noteUserTurn(session, text);
+    },
+    execute: (session, name, args) => execute(session, name, args),
+  };
 }
 
 function parseArgs(args: unknown): { ok: true; value: unknown } | { ok: false; result: ToolResult } {

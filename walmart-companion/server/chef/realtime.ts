@@ -1,6 +1,6 @@
-import { DEVICE_TOOL_NAMES } from './prompts.ts';
 import { sidebandUrl } from './signaling.ts';
-import { toolErr, type ToolResult } from './types.ts';
+import { answerFunctionCalls, completedFunctionCalls, userUtterance } from './turn.ts';
+import type { ToolResult } from './types.ts';
 
 export type ChefSocketEvent = { data?: unknown };
 
@@ -30,6 +30,7 @@ export function attachChefSideband(options: {
   apiKey: string;
   session: Record<string, unknown>;
   execute: (name: string, args: unknown) => Promise<ToolResult>;
+  onUserTurn?: (text: string) => void;
   socketFactory: ChefSocketFactory;
   log: (line: string) => void;
   onClose?: () => void;
@@ -38,7 +39,8 @@ export function attachChefSideband(options: {
   const socket = options.socketFactory(sidebandUrl(options.callId), {
     Authorization: `Bearer ${options.apiKey}`,
   });
-  const outputs = new Map<string, ToolResult>();
+  const seen = new Set<string>();
+  const heard = new Set<string>();
   let tail: Promise<void> = Promise.resolve();
   let closed = false;
   let notified = false;
@@ -85,26 +87,26 @@ export function attachChefSideband(options: {
     tail = tail.then(task, task);
   }
 
-  function acceptTool(name: string, callId: string, args: string): void {
-    if (DEVICE_TOOL_NAMES.has(name) || callId === '') return;
-    enqueue(async () => {
-      if (outputs.has(callId)) return;
-      if (closed) return;
-      let result: ToolResult;
-      try {
-        result = await options.execute(name, args);
-      } catch {
-        result = toolErr('disconnected', 'The assistant lost its private connection.');
-      }
-      outputs.set(callId, result);
-      if (closed) return;
-      options.log(`chef tool ${name}`);
-      send({
-        type: 'conversation.item.create',
-        item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(result) },
-      });
-      send({ type: 'response.create' });
-    });
+  function acceptResponse(event: Record<string, unknown>): void {
+    const spoken = userUtterance(event);
+    if (spoken && !heard.has(spoken.id)) {
+      heard.add(spoken.id);
+      if (spoken.id.startsWith('tx:')) heard.add(`item:${spoken.id.slice(3)}`);
+      options.onUserTurn?.(spoken.text);
+    }
+    const calls = completedFunctionCalls(event);
+    if (calls.length === 0) return;
+    enqueue(() =>
+      answerFunctionCalls({
+        calls,
+        seen,
+        execute: (name, args) => options.execute(name, args),
+        send,
+        closed: () => closed,
+        followUp: { type: 'response.create' },
+        log: options.log,
+      }),
+    );
   }
 
   socket.addEventListener('open', () => {
@@ -117,7 +119,7 @@ export function attachChefSideband(options: {
     const type = typeof parsed.type === 'string' ? parsed.type : '';
     if (type === 'session.updated') succeed();
     if (type === 'error' && !settled) fail(new Error('sideband rejected the session'));
-    for (const call of toolCalls(parsed)) acceptTool(call.name, call.callId, call.arguments);
+    acceptResponse(parsed);
   });
   socket.addEventListener('error', () => {
     options.log('chef sideband error');
@@ -160,28 +162,6 @@ function eventText(data: unknown): string {
   if (Buffer.isBuffer(data)) return data.toString('utf8');
   if (data instanceof ArrayBuffer) return Buffer.from(data).toString('utf8');
   return '';
-}
-
-function toolCalls(event: Record<string, unknown>): { name: string; callId: string; arguments: string }[] {
-  if (event.type === 'response.function_call_arguments.done') {
-    return oneCall(event);
-  }
-  if (event.type !== 'response.done' || !isRecord(event.response) || !Array.isArray(event.response.output)) return [];
-  const calls: { name: string; callId: string; arguments: string }[] = [];
-  for (const item of event.response.output) {
-    if (!isRecord(item)) continue;
-    calls.push(...oneCall(item));
-  }
-  return calls;
-}
-
-function oneCall(item: Record<string, unknown>): { name: string; callId: string; arguments: string }[] {
-  if (item.type === 'response.function_call_arguments.done' || item.type === 'function_call') {
-    if (typeof item.name !== 'string' || typeof item.call_id !== 'string') return [];
-    const args = typeof item.arguments === 'string' && item.arguments !== '' ? item.arguments : '{}';
-    return [{ name: item.name, callId: item.call_id, arguments: args }];
-  }
-  return [];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

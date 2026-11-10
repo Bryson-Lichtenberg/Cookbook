@@ -15,6 +15,7 @@ coverage/
 # Copies staged for upload (e.g. Google Drive)
 exports/
 walmart-companion/state/
+walmart-companion/chef-evals/results/
 
 # CoreS3 voice prototype: toolchain, upstream sources, and local Wi-Fi
 hardware/cores3-voice/toolchain/

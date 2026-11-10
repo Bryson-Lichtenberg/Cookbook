@@ -47,3 +47,17 @@ Wake the board with "Computer". If it returns to listening immediately, the comp
 - `502` means the OpenAI call or the sideband did not come up. The key stays in the server log only as `[redacted]`.
 
 The phone UI stays at `http://<lan-ip>:9926` and shows the same Meal Plan Chef edits.
+
+## Text evaluation
+
+`npm run chef:eval` (from `walmart-companion/`) talks to `gpt-realtime-2.1` with the same instructions and cookbook tools, using text instead of the CoreS3 microphone. It copies `recipe-cache.json` into a temp directory and stores the meal plan in another temp directory. Grocery lists are created on an in-memory Mealie stand-in. The run refuses to continue if `data/walmart-companion/meal-plan.json`, `product-picks.json`, or `recipe-cache.json` change.
+
+A change is applied only after the user agrees in a later turn, and only while the meal plan still matches the proposal. `confirmed: true` from the model is not enough. Input transcription (`gpt-4o-mini-transcribe`) is on so a spoken "yes" can authorize a voice change. One model response that calls several tools gets one continuation after all of those results, not one reply per tool.
+
+```bash
+npm run chef:eval -- --scripted-only          # no API spend
+CHEF_EVAL_IDS=slow-pasta,grocery npm run chef:eval
+CHEF_EVAL_BUDGET_USD=6 npm run chef:eval -- --judge
+```
+
+Objective checks are pass/fail. `--judge` writes separate 1–5 scores and does not change the pass rate. The writeup lands in `docs/CHEF_TEXT_EVAL.md`. Full transcripts stay in `chef-evals/results/`, which is gitignored.

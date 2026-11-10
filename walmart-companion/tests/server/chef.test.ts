@@ -7,6 +7,7 @@ import { createApp } from '../../server/app.ts';
 import type { ChefSocket, ChefSocketEvent } from '../../server/chef/realtime.ts';
 import { createChefGateway } from '../../server/chef/gateway.ts';
 import { createRealtimeCall } from '../../server/chef/signaling.ts';
+import { attachTextChef } from '../../server/chef/textSession.ts';
 import { createChefRuntime } from '../../server/chef/tools.ts';
 import { ApiResponseError } from '../../server/errors.ts';
 import { createMealPlan } from '../../server/mealPlan.ts';
@@ -283,6 +284,7 @@ describe('chef tools', () => {
       expect(denied).toMatchObject({ ok: false, error: 'not_confirmed' });
       expect(adds).toBe(0);
 
+      runtime.noteUserTurn(session, 'yes');
       const args = { proposalId: proposed.proposalId, confirmed: true };
       const [first, second] = await Promise.all([
         runtime.execute(session, 'applyMealPlanChanges', args),
@@ -302,6 +304,7 @@ describe('chef tools', () => {
 
       const preview = dataOf(await runtime.execute(session, 'previewGroceryListAction', {}));
       expect(preview.action).toBe('create');
+      runtime.noteUserTurn(session, 'yes please');
       const built = dataOf(
         await runtime.execute(session, 'buildGroceryList', { proposalId: preview.proposalId, confirmed: true }),
       );
@@ -309,6 +312,7 @@ describe('chef tools', () => {
       const repeat = dataOf(
         await runtime.execute(session, 'previewGroceryListAction', {}),
       );
+      runtime.noteUserTurn(session, 'yes');
       const againBuilt = dataOf(
         await runtime.execute(session, 'buildGroceryList', { proposalId: repeat.proposalId, confirmed: true }),
       );
@@ -383,10 +387,18 @@ describe('chef sideband', () => {
       const proposalId = (JSON.parse(apply.item.output) as { data: { proposalId: string } }).data.proposalId;
       socket.emit('message', {
         data: JSON.stringify({
-          type: 'response.function_call_arguments.done',
-          name: 'applyMealPlanChanges',
-          call_id: 'call_2',
-          arguments: JSON.stringify({ proposalId, confirmed: true }),
+          type: 'response.done',
+          response: {
+            status: 'completed',
+            output: [
+              {
+                type: 'function_call',
+                name: 'applyMealPlanChanges',
+                call_id: 'call_2',
+                arguments: JSON.stringify({ proposalId, confirmed: true }),
+              },
+            ],
+          },
         }),
       });
       socket.emit('close', {});
@@ -435,10 +447,18 @@ describe('chef sideband', () => {
       const proposed = dataOf(await runtimeProbe.execute(probe, 'proposeMealPlanChanges', { add: [{ recipeId: ALFREDO }] }));
       socket.emit('message', {
         data: JSON.stringify({
-          type: 'response.function_call_arguments.done',
-          name: 'applyMealPlanChanges',
-          call_id: 'call_apply',
-          arguments: JSON.stringify({ proposalId: 'mp_does-not-exist', confirmed: true }),
+          type: 'response.done',
+          response: {
+            status: 'completed',
+            output: [
+              {
+                type: 'function_call',
+                name: 'applyMealPlanChanges',
+                call_id: 'call_apply',
+                arguments: JSON.stringify({ proposalId: 'mp_does-not-exist', confirmed: true }),
+              },
+            ],
+          },
         }),
       });
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -550,6 +570,255 @@ describe('chef signaling route', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('chef reliability', () => {
+  it('keeps search positions after the meal plan is read', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'chef-context-'));
+    try {
+      const mealPlan = await planService(dir, mealieStub());
+      await mealPlan.add({ recipeId: CAKE, scale: 1 });
+      const runtime = createChefRuntime({ recipes: catalog().index, mealPlan });
+      const session = runtime.openSession();
+      await runtime.execute(session, 'searchRecipes', { query: 'chicken pasta', proteinMinGrams: 35, limit: 4 });
+      await runtime.execute(session, 'getMealPlan', {});
+      const second = dataOf(await runtime.execute(session, 'getRecipeDetails', { position: 2 }));
+      expect((second.recipe as { name: string }).name).toBe('Garlic Butter Chicken Alfredo');
+      const creamy = dataOf(await runtime.execute(session, 'getRecipeDetails', { name: 'chipotle' }));
+      expect((creamy.recipe as { name: string }).name).toBe('Cheesy Chipotle Chicken Pasta');
+      const cake = dataOf(await runtime.execute(session, 'getRecipeDetails', { name: 'chocolate cake' }));
+      expect((cake.recipe as { name: string }).name).toBe('Chocolate Cake');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('requires a later agreement and ignores a repeated yes for a new proposal', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'chef-confirm-'));
+    try {
+      const mealPlan = await planService(dir, mealieStub());
+      const runtime = createChefRuntime({ recipes: catalog().index, mealPlan });
+      const session = runtime.openSession();
+      runtime.noteUserTurn(session, 'yes');
+      const early = dataOf(await runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: ALFREDO }] }));
+      const tooSoon = await runtime.execute(session, 'applyMealPlanChanges', {
+        proposalId: early.proposalId,
+        confirmed: true,
+      });
+      expect(tooSoon).toMatchObject({ ok: false, error: 'not_confirmed' });
+
+      runtime.noteUserTurn(session, 'maybe the other one');
+      const hedged = await runtime.execute(session, 'applyMealPlanChanges', {
+        proposalId: early.proposalId,
+        confirmed: true,
+      });
+      expect(hedged).toMatchObject({ ok: false, error: 'not_confirmed' });
+
+      runtime.noteUserTurn(session, 'no');
+      const declined = await runtime.execute(session, 'applyMealPlanChanges', {
+        proposalId: early.proposalId,
+        confirmed: true,
+      });
+      expect(declined).toMatchObject({ ok: false, error: 'not_confirmed' });
+      expect((await mealPlan.get()).plan.entries).toEqual([]);
+
+      const again = dataOf(await runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: ALFREDO }] }));
+      runtime.noteUserTurn(session, 'yes');
+      runtime.noteUserTurn(session, 'wait, stop');
+      const revoked = await runtime.execute(session, 'applyMealPlanChanges', {
+        proposalId: again.proposalId,
+        confirmed: true,
+      });
+      expect(revoked).toMatchObject({ ok: false, error: 'not_confirmed' });
+
+      runtime.noteUserTurn(session, 'yes');
+      const applied = await runtime.execute(session, 'applyMealPlanChanges', {
+        proposalId: again.proposalId,
+        confirmed: true,
+      });
+      expect(applied.ok).toBe(true);
+      const second = dataOf(await runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: CHIPOTLE }] }));
+      const withoutYes = await runtime.execute(session, 'applyMealPlanChanges', {
+        proposalId: second.proposalId,
+        confirmed: true,
+      });
+      expect(withoutYes).toMatchObject({ ok: false, error: 'not_confirmed' });
+      expect((await mealPlan.get()).plan.entries.map((entry) => entry.recipeId)).toEqual([ALFREDO]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a proposal after the meal plan changes elsewhere', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'chef-stale-'));
+    try {
+      const mealPlan = await planService(dir, mealieStub());
+      const runtime = createChefRuntime({ recipes: catalog().index, mealPlan });
+      const session = runtime.openSession();
+      const proposed = dataOf(await runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: ALFREDO }] }));
+      await mealPlan.add({ recipeId: CHIPOTLE, scale: 1 });
+      runtime.noteUserTurn(session, 'yes');
+      const stale = await runtime.execute(session, 'applyMealPlanChanges', {
+        proposalId: proposed.proposalId,
+        confirmed: true,
+      });
+      expect(stale).toMatchObject({ ok: false, error: 'stale_proposal' });
+      expect((await mealPlan.get()).plan.entries.map((entry) => entry.recipeId)).toEqual([CHIPOTLE]);
+
+      const preview = dataOf(await runtime.execute(session, 'previewGroceryListAction', {}));
+      await mealPlan.add({ recipeId: ALFREDO, scale: 1 });
+      runtime.noteUserTurn(session, 'yes');
+      const grocery = await runtime.execute(session, 'buildGroceryList', {
+        proposalId: preview.proposalId,
+        confirmed: true,
+      });
+      expect(grocery).toMatchObject({ ok: false, error: 'stale_proposal' });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not run the rest of a timed-out change or retry a partial write', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'chef-timeout-'));
+    try {
+      const mealPlan = await planService(dir, mealieStub());
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let adds = 0;
+      const runtime = createChefRuntime({
+        recipes: catalog().index,
+        mealPlan: {
+          ...mealPlan,
+          add: async (body: unknown) => {
+            adds += 1;
+            if (adds === 1) await gate;
+            return mealPlan.add(body);
+          },
+        },
+        mutationTimeoutMs: 30,
+      });
+      const session = runtime.openSession();
+      const proposed = dataOf(
+        await runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: ALFREDO }, { recipeId: CHIPOTLE }] }),
+      );
+      runtime.noteUserTurn(session, 'yes');
+      const timed = await runtime.execute(session, 'applyMealPlanChanges', {
+        proposalId: proposed.proposalId,
+        confirmed: true,
+      });
+      expect(timed).toMatchObject({ ok: false, error: 'timeout' });
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(adds).toBe(1);
+      const retry = await runtime.execute(session, 'applyMealPlanChanges', {
+        proposalId: proposed.proposalId,
+        confirmed: true,
+      });
+      expect(retry.ok).toBe(false);
+      expect(adds).toBe(1);
+      expect((await mealPlan.get()).plan.entries.map((entry) => entry.recipeId)).toEqual([ALFREDO]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('answers every tool in one model response before a single continuation', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'chef-batch-'));
+    try {
+      const socket = new FakeSocket();
+      const gateway = createChefGateway({
+        openAiApiKey: OPENAI,
+        deviceToken: DEVICE,
+        model: 'gpt-realtime-2.1',
+        voice: 'alloy',
+        eagerness: 'low',
+        recipes: catalog().index,
+        mealPlan: await planService(dir, mealieStub()),
+        fetchImpl: async () =>
+          new Response(ANSWER, { status: 201, headers: { Location: '/v1/realtime/calls/rtc_batch_test_call' } }),
+        socketFactory: () => socket,
+      });
+      expect((await invoke(gateway.handle, OFFER, DEVICE)).status).toBe(201);
+      const done = {
+        type: 'response.done',
+        response: {
+          status: 'completed',
+          output: [
+            { type: 'function_call', name: 'searchRecipes', call_id: 'call_a', arguments: JSON.stringify({ query: 'pasta' }) },
+            { type: 'function_call', name: 'getMealPlan', call_id: 'call_b', arguments: '{}' },
+          ],
+        },
+      };
+      socket.emit('message', { data: JSON.stringify(done) });
+      socket.emit('message', { data: JSON.stringify(done) });
+      await waitFor(() => socket.sent.filter((line) => line.includes('function_call_output')).length === 2);
+      expect(socket.sent.filter((line) => line.includes('"type":"response.create"'))).toHaveLength(1);
+      socket.emit('message', {
+        data: JSON.stringify({
+          type: 'response.done',
+          response: {
+            status: 'cancelled',
+            output: [{ type: 'function_call', name: 'getMealPlan', call_id: 'call_c', arguments: '{}' }],
+          },
+        }),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(socket.sent.filter((line) => line.includes('function_call_output'))).toHaveLength(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('continues a text session with one reply after the tool round', async () => {
+    const runtime = createChefRuntime({ recipes: catalog().index, mealPlan: unusedPlan() });
+    const session = runtime.openSession();
+    const socket = new FakeSocket();
+    const chef = attachTextChef({
+      model: 'gpt-realtime-2.1',
+      session,
+      execute: (name, args) => runtime.execute(session, name, args),
+      socket,
+    });
+    await chef.configured;
+    const pending = chef.say('Find pasta');
+    await waitFor(() => socket.sent.some((line) => line.includes('input_text')));
+    socket.emit('message', {
+      data: JSON.stringify({
+        type: 'response.done',
+        response: {
+          status: 'completed',
+          usage: { input_tokens: 20, output_tokens: 5, input_token_details: { cached_tokens: 4 } },
+          output: [
+            {
+              type: 'function_call',
+              name: 'searchRecipes',
+              call_id: 'call_text',
+              arguments: JSON.stringify({ query: 'pasta', proteinMinGrams: 35 }),
+            },
+          ],
+        },
+      }),
+    });
+    await waitFor(() => socket.sent.some((line) => line.includes('function_call_output')));
+    socket.emit('message', {
+      data: JSON.stringify({
+        type: 'response.done',
+        response: {
+          status: 'completed',
+          usage: { input_tokens: 30, output_tokens: 8 },
+          output: [{ type: 'message', content: [{ type: 'output_text', text: 'Garlic Butter Chicken Alfredo is one option.' }] }],
+        },
+      }),
+    });
+    const turn = await pending;
+    expect(turn.replies).toEqual(['Garlic Butter Chicken Alfredo is one option.']);
+    expect(turn.tools.map((tool) => tool.name)).toEqual(['searchRecipes']);
+    expect(turn.usage).toEqual({ inputTokens: 50, outputTokens: 13, cachedTokens: 4 });
+    expect(socket.sent.filter((line) => line.includes('"type":"response.create"'))).toHaveLength(2);
+    chef.close();
   });
 });
 
