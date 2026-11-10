@@ -6,6 +6,7 @@ import type { RecipeDetail, RecipeSummary } from '../../shared/types.ts';
 import { createApp } from '../../server/app.ts';
 import type { ChefSocket, ChefSocketEvent } from '../../server/chef/realtime.ts';
 import { createChefGateway } from '../../server/chef/gateway.ts';
+import { createRealtimeCall } from '../../server/chef/signaling.ts';
 import { createChefRuntime } from '../../server/chef/tools.ts';
 import { ApiResponseError } from '../../server/errors.ts';
 import { createMealPlan } from '../../server/mealPlan.ts';
@@ -452,6 +453,25 @@ describe('chef sideband', () => {
 });
 
 describe('chef signaling route', () => {
+  it('sends the SDP offer as a plain multipart field', async () => {
+    let body = '';
+    await createRealtimeCall({
+      apiKey: OPENAI,
+      sdpOffer: OFFER,
+      session: { type: 'realtime', model: 'gpt-realtime-2.1' },
+      fetchImpl: async (_url, init) => {
+        body = await new Request('https://example.invalid/calls', init).text();
+        return new Response(ANSWER, {
+          status: 201,
+          headers: { Location: '/v1/realtime/calls/rtc_form_field_test_01' },
+        });
+      },
+    });
+    expect(body).toContain('name="sdp"');
+    expect(body).not.toContain('filename=');
+    expect(body).toContain(OFFER);
+  });
+
   it('requires the device token, hides the route when disabled, and does not log secrets', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'chef-http-'));
     const logs: string[] = [];

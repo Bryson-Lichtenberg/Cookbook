@@ -100,8 +100,9 @@ export function createChefGateway(options: ChefGatewayOptions): ChefGateway {
         session: sessionBody(model),
         ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
       });
-    } catch {
-      log('chef call create failed');
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'unknown';
+      log(`chef call create failed: ${detail}`);
       sendJson(res, 502, { error: 'internal_error', message: 'Chef could not start a conversation' });
       return;
     }

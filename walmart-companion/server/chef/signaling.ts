@@ -17,8 +17,9 @@ const CALL_ID_RE = /^rtc_[A-Za-z0-9_]{8,}$/;
 export async function createRealtimeCall(options: CreateCallOptions): Promise<CreatedCall> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const form = new FormData();
-  form.append('sdp', new Blob([options.sdpOffer], { type: 'application/sdp' }), 'offer.sdp');
-  form.append('session', new Blob([JSON.stringify(options.session)], { type: 'application/json' }), 'session.json');
+  // Plain fields. A file part with a filename makes OpenAI report that "sdp" is missing.
+  form.append('sdp', options.sdpOffer);
+  form.append('session', JSON.stringify(options.session));
   const response = await fetchImpl(options.callsUrl ?? 'https://api.openai.com/v1/realtime/calls', {
     method: 'POST',
     headers: { Authorization: `Bearer ${options.apiKey}` },
