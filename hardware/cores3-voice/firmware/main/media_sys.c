@@ -64,6 +64,32 @@ esp_codec_dev_handle_t media_sys_get_playback_handle(void)
     return NULL;
 }
 
+void media_sys_set_playback_mute(bool mute)
+{
+    esp_codec_dev_handle_t play = media_sys_get_playback_handle();
+    if (play == NULL) {
+        return;
+    }
+    /* WRONG_STATE when the call has not opened the codec yet. The next open starts unmuted. */
+    esp_codec_dev_set_out_mute(play, mute);
+}
+
+int media_sys_drop_playback(void)
+{
+    /*
+     * av_render_reset is the call teardown: it closes the decoder threads and the
+     * I2S renderer, and WebRTC only adds the audio stream again when a call starts.
+     * av_render_flush is the mid-call operation. It takes the render lock, drops the
+     * decoder and playback FIFOs, and leaves the stream open for the next packet.
+     * Mute first so samples already sitting in the I2S DMA are not heard.
+     */
+    media_sys_set_playback_mute(true);
+    if (player_sys.player == NULL) {
+        return 0;
+    }
+    return av_render_flush(player_sys.player);
+}
+
 static int build_capture_system(void)
 {
     // CoreS3 ES7210 TDM slots are MIC1, MIC2, speaker reference, unused

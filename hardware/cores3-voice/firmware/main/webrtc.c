@@ -16,8 +16,12 @@
 #include "common.h"
 #include "conversation.h"
 #include <cJSON.h>
+#include <string.h>
 
 #define TAG "OPENAI_APP"
+
+static char turn_eagerness[16] = OPENAI_DEFAULT_EAGERNESS;
+static char active_model[32] = OPENAI_DEFAULT_MODEL;
 
 #define END_CONVERSATION_TOOL "EndConversation"
 
@@ -287,10 +291,66 @@ static int send_datachannel_json(cJSON *root)
     return ret;
 }
 
+static bool eagerness_supported(const char *eagerness)
+{
+    return eagerness && (strcmp(eagerness, "low") == 0 || strcmp(eagerness, "medium") == 0 ||
+                         strcmp(eagerness, "high") == 0 || strcmp(eagerness, "auto") == 0);
+}
+
+static bool model_supported(const char *model)
+{
+    return model && (strcmp(model, "gpt-realtime-2") == 0 || strcmp(model, "gpt-realtime-2.1") == 0);
+}
+
+static void add_turn_detection(cJSON *session)
+{
+    cJSON *audio = cJSON_CreateObject();
+    cJSON *input = cJSON_CreateObject();
+    cJSON *turn = cJSON_CreateObject();
+    if (audio == NULL || input == NULL || turn == NULL) {
+        cJSON_Delete(audio);
+        cJSON_Delete(input);
+        cJSON_Delete(turn);
+        return;
+    }
+    /* Nested fields merge. Leave audio.output alone so the voice from the client secret stays. */
+    cJSON_AddStringToObject(turn, "type", "semantic_vad");
+    cJSON_AddStringToObject(turn, "eagerness", turn_eagerness);
+    cJSON_AddBoolToObject(turn, "create_response", true);
+    cJSON_AddBoolToObject(turn, "interrupt_response", true);
+    cJSON_AddItemToObject(input, "turn_detection", turn);
+    cJSON_AddItemToObject(audio, "input", input);
+    cJSON_AddItemToObject(session, "audio", audio);
+}
+
+static void log_session_updated(cJSON *root)
+{
+    const cJSON *session = cJSON_GetObjectItemCaseSensitive(root, "session");
+    const cJSON *model = session ? cJSON_GetObjectItemCaseSensitive(session, "model") : NULL;
+    const cJSON *audio = session ? cJSON_GetObjectItemCaseSensitive(session, "audio") : NULL;
+    const cJSON *input = audio ? cJSON_GetObjectItemCaseSensitive(audio, "input") : NULL;
+    const cJSON *turn = input ? cJSON_GetObjectItemCaseSensitive(input, "turn_detection") : NULL;
+    const cJSON *type = turn ? cJSON_GetObjectItemCaseSensitive(turn, "type") : NULL;
+    const cJSON *eagerness = turn ? cJSON_GetObjectItemCaseSensitive(turn, "eagerness") : NULL;
+    const cJSON *create_response = turn ? cJSON_GetObjectItemCaseSensitive(turn, "create_response") : NULL;
+    const cJSON *interrupt_response = turn ? cJSON_GetObjectItemCaseSensitive(turn, "interrupt_response") : NULL;
+    if (!cJSON_IsString(type) || strcmp(type->valuestring, "semantic_vad") != 0) {
+        ESP_LOGE(TAG, "Realtime session.updated did not accept semantic_vad");
+        return;
+    }
+    ESP_LOGI(TAG, "Realtime session.updated model=%s turn=%s eagerness=%s create_response=%s interrupt_response=%s",
+             cJSON_IsString(model) ? model->valuestring : "?",
+             type->valuestring,
+             cJSON_IsString(eagerness) ? eagerness->valuestring : "?",
+             cJSON_IsBool(create_response) ? (cJSON_IsTrue(create_response) ? "true" : "false") : "?",
+             cJSON_IsBool(interrupt_response) ? (cJSON_IsTrue(interrupt_response) ? "true" : "false") : "?");
+}
+
 /*
  * OpenAI Realtime GA no longer accepts beta fields like session.modalities /
  * response.modalities. Use session.type=realtime and output_modalities instead.
- * Docs: https://developers.openai.com/api/docs/guides/realtime-conversations
+ * Turn detection is session.audio.input.turn_detection.
+ * Docs: https://developers.openai.com/api/docs/guides/realtime-vad
  */
 static int send_function_desc(void)
 {
@@ -315,6 +375,7 @@ static int send_function_desc(void)
                             "When the user indicates they are done talking, call EndConversation "
                             "first, then say a goodbye of a few words after it returns.");
     cJSON_AddStringToObject(session, "tool_choice", "auto");
+    add_turn_detection(session);
 
     cJSON *tools = cJSON_CreateArray();
     cJSON_AddItemToObject(session, "tools", tools);
@@ -509,7 +570,7 @@ static int process_json(const char *json_data)
     }
 
     if (strcmp(type->valuestring, "session.updated") == 0) {
-        ESP_LOGI(TAG, "Realtime session.updated (tools/config applied)");
+        log_session_updated(root);
         cJSON_Delete(root);
         return 0;
     }
@@ -530,6 +591,8 @@ static int process_json(const char *json_data)
     /* GA also embeds completed function calls in response.done */
     if (strcmp(type->valuestring, "response.done") == 0) {
         const cJSON *response = cJSON_GetObjectItemCaseSensitive(root, "response");
+        const cJSON *status = response ? cJSON_GetObjectItemCaseSensitive(response, "status") : NULL;
+        ESP_LOGI(TAG, "response.done status=%s", cJSON_IsString(status) ? status->valuestring : "?");
         const cJSON *output = response ? cJSON_GetObjectItemCaseSensitive(response, "output") : NULL;
         if (cJSON_IsArray(output)) {
             cJSON *item = NULL;
@@ -662,8 +725,63 @@ int openai_send_text(char *text)
         // Clean up
         free(send_text);
     }
-    cJSON_Delete(root); // Free the cJSON object
+    cJSON_Delete(root);
+    /* A text item does not start a reply by itself. Ask for one. */
+    cJSON *resp = cJSON_CreateObject();
+    if (resp) {
+        cJSON_AddStringToObject(resp, "type", "response.create");
+        send_datachannel_json(resp);
+        cJSON_Delete(resp);
+    }
     return 0;
+}
+
+int openai_set_turn_eagerness(const char *eagerness)
+{
+    if (!eagerness_supported(eagerness)) {
+        return -1;
+    }
+    strncpy(turn_eagerness, eagerness, sizeof(turn_eagerness) - 1);
+    turn_eagerness[sizeof(turn_eagerness) - 1] = 0;
+    ESP_LOGI(TAG, "Turn eagerness set to %s", turn_eagerness);
+    if (webrtc == NULL) {
+        return 0;
+    }
+    cJSON *root = cJSON_CreateObject();
+    cJSON *session = cJSON_CreateObject();
+    if (root == NULL || session == NULL) {
+        cJSON_Delete(root);
+        cJSON_Delete(session);
+        return -1;
+    }
+    cJSON_AddStringToObject(root, "type", "session.update");
+    cJSON_AddItemToObject(root, "session", session);
+    cJSON_AddStringToObject(session, "type", "realtime");
+    add_turn_detection(session);
+    int ret = send_datachannel_json(root);
+    cJSON_Delete(root);
+    return ret;
+}
+
+const char *openai_turn_eagerness(void)
+{
+    return turn_eagerness;
+}
+
+int openai_set_model(const char *model)
+{
+    if (!model_supported(model)) {
+        return -1;
+    }
+    strncpy(active_model, model, sizeof(active_model) - 1);
+    active_model[sizeof(active_model) - 1] = 0;
+    ESP_LOGI(TAG, "Next call will use %s", active_model);
+    return 0;
+}
+
+const char *openai_model(void)
+{
+    return active_model;
 }
 
 int start_webrtc(void)
@@ -683,9 +801,10 @@ int start_webrtc(void)
     };
     openai_signaling_cfg_t openai_cfg = {
         .token = OPENAI_API_KEY,
-        .model = OPENAI_DEFAULT_MODEL,
+        .model = active_model,
         .voice = OPENAI_DEFAULT_VOICE,
     };
+    ESP_LOGI(TAG, "Opening Realtime call model=%s eagerness=%s", active_model, turn_eagerness);
     esp_webrtc_cfg_t cfg = {
         .peer_cfg = {
             .audio_info = {

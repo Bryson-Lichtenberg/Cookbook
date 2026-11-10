@@ -82,6 +82,24 @@ static int rec2play_cli(int argc, char **argv)
     return 0;
 }
 
+static int eagerness_cli(int argc, char **argv)
+{
+    if (argc < 2 || openai_set_turn_eagerness(argv[1]) != 0) {
+        printf("eagerness low|medium|high|auto\n");
+        return -1;
+    }
+    return 0;
+}
+
+static int model_cli(int argc, char **argv)
+{
+    if (argc < 2 || openai_set_model(argv[1]) != 0) {
+        printf("model gpt-realtime-2|gpt-realtime-2.1\n");
+        return -1;
+    }
+    return 0;
+}
+
 static int text_cli(int argc, char **argv)
 {
     char text[512] = {0};
@@ -151,6 +169,16 @@ static int init_console()
             .command = "text",
             .help = "Send text message\r\n",
             .func = text_cli,
+        },
+        {
+            .command = "eagerness",
+            .help = "Semantic VAD eagerness: low, medium, high, or auto\r\n",
+            .func = eagerness_cli,
+        },
+        {
+            .command = "model",
+            .help = "Next call model: gpt-realtime-2 or gpt-realtime-2.1\r\n",
+            .func = model_cli,
         },
         {
             .command = "rec2play",

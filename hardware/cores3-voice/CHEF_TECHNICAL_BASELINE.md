@@ -6,9 +6,9 @@ The files under `hardware/cores3-voice/firmware/` are the maintained copy. `scri
 
 ## 1. Model
 
-`gpt-realtime-2`, voice `alloy`.
+`gpt-realtime-2.1`, voice `alloy`.
 
-Defined in `firmware/main/common.h` as `OPENAI_DEFAULT_MODEL` and `OPENAI_DEFAULT_VOICE`. `firmware/main/webrtc.c` passes both into the signaling config. The client-secret request body in upstream `main/openai_signaling.c` (`build_session_config`) sends `session.type = "realtime"` and `session.model`.
+Defined in `firmware/main/common.h` as `OPENAI_DEFAULT_MODEL` and `OPENAI_DEFAULT_VOICE`. `firmware/main/webrtc.c` passes both into the signaling config. The client-secret request body in upstream `main/openai_signaling.c` (`build_session_config`) sends `session.type = "realtime"` and `session.model`. The console command `model gpt-realtime-2` or `model gpt-realtime-2.1` changes the model used the next time a call starts. It does not switch a call that is already open.
 
 ## 2. API and transport
 
@@ -21,7 +21,7 @@ Audio is an Opus media track. Control events use an SCTP data channel labeled `o
 
 ## 3. Pipeline shape
 
-This is realtime speech-to-speech. The device does not run whisper, a text chat model, or a text-to-speech step. Opus audio goes to `gpt-realtime-2` and Opus audio comes back. Transcripts arrive as data-channel events and are printed; they are not an intermediate hop.
+This is realtime speech-to-speech. The device does not run whisper, a text chat model, or a text-to-speech step. Opus audio goes to `gpt-realtime-2.1` and Opus audio comes back. Transcripts arrive as data-channel events and are printed; they are not an intermediate hop.
 
 ## 4. Who calls OpenAI
 
@@ -46,14 +46,14 @@ The CoreS3 calls OpenAI directly after it joins Wi-Fi. The Mac only builds and f
 
 ## 6. Turn detection
 
-The firmware never sets `session.audio.input.turn_detection`. Both the client-secret body and the `session.update` in `firmware/main/webrtc.c` omit it, so the Realtime default applies ([Realtime client events](https://developers.openai.com/api/reference/resources/realtime/client-events)):
+`firmware/main/webrtc.c` sends this in the opening `session.update`, and again when the console command `eagerness` changes it ([Realtime VAD](https://developers.openai.com/api/docs/guides/realtime-vad)):
 
-- Type: `server_vad` (volume and silence, not semantic VAD).
-- `threshold`: 0.5.
-- `prefix_padding_ms`: 300.
-- `silence_duration_ms`: 500. The server treats a 500 ms pause as the end of the turn.
+- Type: `semantic_vad`.
+- `eagerness`: `low` by default (`OPENAI_DEFAULT_EAGERNESS`). The console accepts `low`, `medium`, `high`, or `auto` and applies it to the open call.
 - `create_response`: true. A detected end of speech starts a reply.
 - `interrupt_response`: true. Detected speech cancels an in-progress reply on the server.
+
+The device log line `Realtime session.updated` prints the model, turn type, eagerness, and both flags from the server's echo. A rejected update is logged as an error instead.
 
 Local gates are about the call, not the turn:
 
@@ -69,13 +69,17 @@ Speaker: AW88298. Playback volume default is 85 (`DEFAULT_PLAYBACK_VOL` in the d
 
 During a call, `firmware/main/media_sys.c` opens the AEC capture source (`esp_capture_new_audio_aec_src`) with `channel = 4` and `channel_mask = 1 | 4` (mic 1 plus the reference slot). The capture component's default layout is `"MR"`, and the mask reduces the feed to those two channels, so the reference lines up with the mic. Capture negotiates 16 kHz, 16-bit, mono PCM out of the AEC, then Opus at 16 kHz, 1 channel (`WEBRTC_SUPPORT_OPUS` in the demo `settings.h`, selected in `firmware/main/webrtc.c`).
 
-Playback is fixed at 16 kHz, 16-bit, 2 channels so the shared I2S port stays at 64 BCLK per frame. `av_render` is opened with an 8×4096 byte raw FIFO, a 100 KB render FIFO, `allow_drop_data = false`, and an audio threshold of 0 (`firmware/main/media_sys.c`). Incoming Opus is decoded into that FIFO and written to the AW88298. Nothing in the firmware drops or resets that FIFO when the server cancels a response.
+Playback is fixed at 16 kHz, 16-bit, 2 channels so the shared I2S port stays at 64 BCLK per frame. `av_render` is opened with an 8×4096 byte raw FIFO, a 100 KB render FIFO, `allow_drop_data = false`, and an audio threshold of 0 (`firmware/main/media_sys.c`). Incoming Opus is decoded into that FIFO and written to the AW88298. A barge-in mutes the amplifier and flushes those FIFOs. See section 8.
 
 The wake listener is separate and only runs while there is no call. It opens the same ADC at 16 kHz, 16-bit, mask `0x1` (mic 1 only), feeds WakeNet, and closes the codec before `start_webrtc()`. Tones play while that capture is still open, so the duplex clock stays at 64 BCLK. See `firmware/main/conversation.c`.
 
 ## 8. Speaking over the assistant
 
-On the server, default `interrupt_response: true` cancels the current response when server VAD hears speech, and the data channel reports `input_audio_buffer.speech_started`. `conversation_on_server_event` only updates silence-timer flags. It does not send `response.cancel`, clear `output_audio_buffer`, or reset the local player. Audio already sitting in the 100 KB render FIFO keeps playing. The user hears the assistant continue for a short time after the server has stopped, and the mic can pick that tail up as a new turn if echo cancellation misses it.
+With `interrupt_response: true`, the server cancels generation when it hears speech and truncates its own WebRTC output buffer. The firmware does not send `response.cancel`, `output_audio_buffer.clear`, or `conversation.item.truncate`. Those are the manual push-to-talk events, and sending them on top of a VAD interrupt races the server's own cancel.
+
+Audio that has already reached the board is local. `av_render_reset` is the call teardown: it closes the decoder and the I2S renderer, and WebRTC adds the stream again only when the next call starts. Using it mid-call breaks the following reply. `media_sys_drop_playback()` mutes the AW88298 first, so samples already in the I2S DMA go silent, then calls `av_render_flush()`. Flush takes the render lock, drops the decoder and playback FIFOs, and leaves the stream open. `conversation.c` does that on `input_audio_buffer.speech_started` while a response or buffered audio is active, flushes once more when the server reports the response finished, holds the mute for 250 ms for packets already on the wire, then unmutes. A `response.created` for the next reply flushes once more and unmutes immediately so the new answer is not held behind the old one.
+
+The hang-up task runs on core 1. Core 0 stays busy with capture, Opus decode, and render during a call, and a task left on core 0 was missing the 20 s and goodbye timers.
 
 ## 9. Tools
 
@@ -138,20 +142,32 @@ The script checks the USB device, copies `firmware/` onto the demo, turns on the
 
 The app binary is about 3.27 MB (`0x3200e0`), about 48% of the 6 MB factory partition.
 
-Tested device, also recorded in `device.env`: port `/dev/cu.usbmodem101`, MAC `80:45:6b:4d:61:24`, ESP32-S3, 16 MB flash. The board has 8 MB quad PSRAM. It joins a 2.4 GHz network; the ESP32-S3 cannot use 5 GHz. Verified on device: model load, listening without an OpenAI session, wake on "Computer", a spoken `EndConversation` hang-up, and the 20 s silence hang-up. Screen-tap hang-up is implemented (`esp_lcd_touch_read_data` in `conversation.c`) and has not been confirmed by a finger yet.
+Tested device, also recorded in `device.env`: port `/dev/cu.usbmodem101`, MAC `80:45:6b:4d:61:24`, ESP32-S3, 16 MB flash. The board has 8 MB quad PSRAM. It joins a 2.4 GHz network; the ESP32-S3 cannot use 5 GHz. Verified on device before this voice pass: model load, listening without an OpenAI session, and wake on "Computer". Screen-tap hang-up is implemented (`esp_lcd_touch_read_data` in `conversation.c`) and has not been confirmed by a finger yet. The checks from this pass are in the voice-quality section.
 
 ## Voice quality
 
-What feels unnatural matches the code, not a missing product:
+Turn taking is now `semantic_vad` with `eagerness: low`, and a barge-in flushes local playback. Echo cancellation stays on mic 1 plus the reference slot (`1 | 4`). The instructions are still the stock light, volume, and door demo plus the goodbye line.
 
-- Server VAD at 500 ms of silence will start a reply while a person is still thinking. Semantic VAD exists on this same model and is not enabled. `eagerness: "low"` waits through hesitations, up to about 8 s ([Realtime VAD](https://developers.openai.com/api/docs/guides/realtime-vad)).
-- The local player does not flush on interrupt, so the assistant talks over the user for the length of the render FIFO.
-- Echo cancellation was pointed at the wrong TDM slot until this firmware (`1 | 2`, the second mic). It is now `1 | 4`. That fix is necessary and not a substitute for the two items above. A bad reference makes server VAD treat the assistant's own voice as the user.
-- The instructions are the stock light/volume/door demo plus one goodbye line. They do not tell the model to wait out pauses.
-- `gpt-realtime-2` is already the current Realtime speech-to-speech model in this firmware. A model swap is not the first change.
-- `gpt-live-1` is a different product. It does not use `/v1/realtime`. Sessions are `wss://api.openai.com/v1/live/sessions` or Live WebRTC, with `session.start`, PCM at 16 or 24 kHz, and optional delegation to a Responses model for tools ([GPT-Live](https://developers.openai.com/api/docs/models/gpt-live-1), [Live guide](https://developers.openai.com/api/docs/guides/live)). The board's signaling and event names would not connect to it. A Mac bridge would have to terminate the board's WebRTC session and open a Live session. That is the right shape once the chef has tools, and it is a new transport.
+`gpt-live-1` is a different product. It does not use `/v1/realtime`. Sessions are `wss://api.openai.com/v1/live/sessions` or Live WebRTC, with `session.start`, PCM at 16 or 24 kHz, and optional delegation to a Responses model for tools ([GPT-Live](https://developers.openai.com/api/docs/models/gpt-live-1), [Live guide](https://developers.openai.com/api/docs/guides/live)). That remains the later transport for the chef, not this milestone.
 
-Smallest useful experiment, same model, same WebRTC path: in `session.update`, set `audio.input.turn_detection` to `semantic_vad` with `eagerness: "low"`, and on `input_audio_buffer.speech_started` reset the local player (`av_render_reset` is already what `rec2play` uses). If pauses feel right but the assistant still talks over itself, the remaining bug is echo or the playback buffer. If pauses are still cut off, the next step is Live or a different eagerness, not another firmware rewrite.
+Checked on the flashed board, 9 Nov 2026, from the USB console. The Mac speaker was used for one interrupt. Nobody spoke into the microphone for the quiet and hang-up runs.
+
+| Check | Result |
+|---|---|
+| Session echo | Both models returned `Realtime session.updated model=… turn=semantic_vad eagerness=low create_response=true interrupt_response=true`. |
+| Live eagerness change | `eagerness medium` and `eagerness low` were each echoed back on the open `gpt-realtime-2` call. |
+| Interrupt | During a spoken count, `say` produced `Dropped local playback` (`av_render_flush` returned 0), then `response.done status=cancelled`, then playback resumed. The model continued and finished the count. The firmware sent no cancel event. |
+| Own voice, `gpt-realtime-2` | In a 25 s quiet window after the greeting, the server reported speech twice and the model called `SetVolume`. |
+| Own voice, `gpt-realtime-2.1` | The same 25 s window had no `speech_started` and no playback drop. A later idle run on the final firmware also had no drop. |
+| Latency | Greeting audio, from `response.created` to `output_audio_buffer.started`: `gpt-realtime-2` at 726 ms and 434 ms; `gpt-realtime-2.1` at 789, 1240, 806, 767, and 754 ms. |
+| Price | Audio tokens are $32 per 1M input and $64 per 1M output for both models ([pricing](https://developers.openai.com/api/docs/pricing)). Text tokens match too. |
+| Idle hang-up | On the final firmware the call ended with `Ending conversation: silence` 32 s after the greeting's `response.done`. The timer is 20 s from the last server event, so transcript events after `response.done` move the clock. |
+| EndConversation | On `gpt-realtime-2.1`, the text "That's all, thanks, we're done." called the tool, played a short goodbye (audio started in 614 ms), and hung up with `user wrapped up` about 13 s after that goodbye's `response.done`. |
+| Wake word and screen tap | Not exercised in this pass. Wake is unchanged. Tap still needs a finger. |
+
+`gpt-realtime-2.1` stays the default. The price is the same, the greeting latency is in the same band, and it was the model that sat through a quiet greeting without treating the room as a new turn. `model gpt-realtime-2` is still there for a direct comparison.
+
+A pause of one to three seconds, and a long sentence with hesitations, still need a person. `eagerness low` is the setting that waits through those; `eagerness medium` is the one-command comparison. The task watchdog still prints during a call. The stacks land in Opus decode and the AEC capture path, which were already the heavy work on core 0.
 
 ## "Hey Chef"
 

@@ -5,6 +5,7 @@
    closes the codec before the call starts and reopens it after hang-up.
 */
 
+#include <inttypes.h>
 #include <math.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -21,6 +22,7 @@
 #include "esp_board_manager.h"
 #include "esp_board_manager_defs.h"
 #include "dev_lcd_touch.h"
+#include "av_render.h"
 #include "common.h"
 #include "conversation.h"
 
@@ -71,6 +73,13 @@ static volatile bool audio_playing;
 static volatile bool end_requested;
 static volatile bool goodbye_started;
 static volatile int64_t end_requested_ms;
+
+static SemaphoreHandle_t play_lock;
+static volatile bool interrupt_drop;
+static volatile int64_t interrupt_release_ms;
+static int64_t response_started_ms;
+static bool latency_logged;
+static bool hold_logged;
 
 static esp_lcd_touch_handle_t touch;
 static bool touch_down;
@@ -251,11 +260,105 @@ static bool touch_tapped(void)
     return tapped;
 }
 
+static bool assistant_output_pending(void)
+{
+    if (response_active || audio_playing || interrupt_drop) {
+        return true;
+    }
+    esp_webrtc_media_provider_t provider = { 0 };
+    media_sys_get_provider(&provider);
+    if (provider.player == NULL) {
+        return false;
+    }
+    av_render_fifo_stat_t stat = { 0 };
+    if (av_render_get_audio_fifo_level(provider.player, &stat) != 0) {
+        return false;
+    }
+    return stat.q_num > 0 || stat.data_size > 0 || stat.render_q_num > 0 || stat.render_data_size > 0;
+}
+
+static void interrupt_clear(void)
+{
+    if (play_lock) {
+        xSemaphoreTake(play_lock, portMAX_DELAY);
+    }
+    interrupt_drop = false;
+    interrupt_release_ms = 0;
+    media_sys_set_playback_mute(false);
+    if (play_lock) {
+        xSemaphoreGive(play_lock);
+    }
+}
+
+/* Local half of a barge-in. The server cancels generation itself when
+ * interrupt_response is set, so this does not send response.cancel. */
+static void interrupt_begin(void)
+{
+    if (play_lock == NULL) {
+        return;
+    }
+    xSemaphoreTake(play_lock, portMAX_DELAY);
+    bool fresh = !interrupt_drop;
+    interrupt_drop = true;
+    if (fresh) {
+        interrupt_release_ms = 0;
+    }
+    int ret = media_sys_drop_playback();
+    ESP_LOGI(TAG, "Dropped local playback on speech_started (flush %d)", ret);
+    xSemaphoreGive(play_lock);
+}
+
+static void interrupt_note_server_done(void)
+{
+    if (play_lock == NULL) {
+        return;
+    }
+    xSemaphoreTake(play_lock, portMAX_DELAY);
+    if (interrupt_drop && interrupt_release_ms == 0) {
+        media_sys_drop_playback();
+        interrupt_release_ms = now_ms() + 250;
+        ESP_LOGI(TAG, "Server finished the interrupted response; speaker stays muted 250 ms");
+    }
+    xSemaphoreGive(play_lock);
+}
+
+static void interrupt_release_for_new_response(void)
+{
+    if (play_lock == NULL) {
+        return;
+    }
+    xSemaphoreTake(play_lock, portMAX_DELAY);
+    if (interrupt_drop) {
+        media_sys_drop_playback();
+        interrupt_drop = false;
+        interrupt_release_ms = 0;
+        media_sys_set_playback_mute(false);
+        ESP_LOGI(TAG, "Local playback resumed for the new response");
+    }
+    xSemaphoreGive(play_lock);
+}
+
+static void interrupt_poll(void)
+{
+    if (play_lock == NULL || xSemaphoreTake(play_lock, pdMS_TO_TICKS(20)) != pdTRUE) {
+        return;
+    }
+    if (interrupt_drop && interrupt_release_ms != 0 && now_ms() >= interrupt_release_ms) {
+        media_sys_drop_playback();
+        interrupt_drop = false;
+        interrupt_release_ms = 0;
+        media_sys_set_playback_mute(false);
+        ESP_LOGI(TAG, "Local playback resumed after interrupt");
+    }
+    xSemaphoreGive(play_lock);
+}
+
 static void call_finish(const char *reason, bool resume_listening)
 {
     if (state != STATE_IN_CALL) {
         return;
     }
+    interrupt_clear();
     ESP_LOGI(TAG, "Ending conversation: %s", reason);
     stop_webrtc();
     state = STATE_OFF;
@@ -271,6 +374,7 @@ static void call_begin(void)
     if (state == STATE_IN_CALL) {
         return;
     }
+    interrupt_clear();
     if (state == STATE_LISTENING) {
         play_tone(660, 990, 150);
         listen_stop();
@@ -281,6 +385,7 @@ static void call_begin(void)
     audio_playing = false;
     end_requested = false;
     goodbye_started = false;
+    hold_logged = false;
     last_activity_ms = now_ms();
     state = STATE_IN_CALL;
     ESP_LOGI(TAG, "Starting conversation");
@@ -305,6 +410,11 @@ static void check_call(bool tapped)
         return;
     }
     bool busy = user_speaking || response_active || audio_playing;
+    if (busy && quiet >= 15000 && !hold_logged) {
+        hold_logged = true;
+        ESP_LOGW(TAG, "Call still open after %" PRId64 " ms quiet (user=%d response=%d audio=%d)",
+                 (int64_t)quiet, user_speaking, response_active, audio_playing);
+    }
     if ((!busy && quiet >= SILENCE_TIMEOUT_MS) || quiet >= STALE_STATE_MS) {
         call_finish("silence", true);
     }
@@ -347,6 +457,7 @@ static void control_task(void *arg)
         }
         bool tapped = touch_tapped();
         if (state == STATE_IN_CALL) {
+            interrupt_poll();
             check_call(tapped);
         }
     }
@@ -356,8 +467,9 @@ int conversation_init(void)
 {
     rec_dev = media_sys_get_record_handle();
     rec_lock = xSemaphoreCreateMutex();
+    play_lock = xSemaphoreCreateMutex();
     cmd_q = xQueueCreate(8, sizeof(conv_msg_t));
-    if (rec_dev == NULL || rec_lock == NULL || cmd_q == NULL) {
+    if (rec_dev == NULL || rec_lock == NULL || play_lock == NULL || cmd_q == NULL) {
         ESP_LOGE(TAG, "Failed to init conversation control");
         return -1;
     }
@@ -371,7 +483,9 @@ int conversation_init(void)
     } else {
         ESP_LOGW(TAG, "Wake word unavailable, use the console start command");
     }
-    xTaskCreatePinnedToCore(control_task, "conv_ctrl", 8192, NULL, 5, NULL, 0);
+    /* Core 0 stays busy with capture, decode, and render. The hang-up timers have to
+     * run on core 1, where the idle task still gets time during a call. */
+    xTaskCreatePinnedToCore(control_task, "conv_ctrl", 8192, NULL, 8, NULL, 1);
     return 0;
 }
 
@@ -402,19 +516,35 @@ void conversation_on_server_event(const char *type)
     last_activity_ms = now_ms();
     if (strcmp(type, "input_audio_buffer.speech_started") == 0) {
         user_speaking = true;
+        if (assistant_output_pending()) {
+            interrupt_begin();
+        }
     } else if (strcmp(type, "input_audio_buffer.speech_stopped") == 0) {
         user_speaking = false;
     } else if (strcmp(type, "response.created") == 0) {
+        interrupt_release_for_new_response();
         response_active = true;
+        response_started_ms = now_ms();
+        latency_logged = false;
         if (end_requested) {
             goodbye_started = true;
         }
-    } else if (strcmp(type, "response.done") == 0) {
+    } else if (strcmp(type, "response.done") == 0 || strcmp(type, "response.cancelled") == 0) {
         response_active = false;
+        if (interrupt_drop) {
+            interrupt_note_server_done();
+        }
     } else if (strcmp(type, "output_audio_buffer.started") == 0) {
         audio_playing = true;
+        if (!latency_logged && response_started_ms != 0) {
+            ESP_LOGI(TAG, "Response audio started after %" PRId64 " ms", (int64_t)(now_ms() - response_started_ms));
+            latency_logged = true;
+        }
     } else if (strcmp(type, "output_audio_buffer.stopped") == 0 || strcmp(type, "output_audio_buffer.cleared") == 0) {
         audio_playing = false;
+        if (interrupt_drop) {
+            interrupt_note_server_done();
+        }
     }
 }
 

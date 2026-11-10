@@ -20,8 +20,10 @@ extern "C" {
 #include "esp_webrtc.h"
 #include "esp_codec_dev.h"
 
-#define OPENAI_DEFAULT_MODEL "gpt-realtime-2"
+#define OPENAI_DEFAULT_MODEL "gpt-realtime-2.1"
 #define OPENAI_DEFAULT_VOICE "alloy"
+/* semantic_vad wait. low, medium, high, or auto. Changed at runtime with `eagerness`. */
+#define OPENAI_DEFAULT_EAGERNESS "low"
 
 /**
  * @brief  Initialize board
@@ -69,6 +71,20 @@ int start_webrtc(void);
 int openai_send_text(char *text);
 
 /**
+ * @brief  Semantic VAD eagerness for the next session.update: low, medium, high, or auto
+ */
+int openai_set_turn_eagerness(const char *eagerness);
+
+const char *openai_turn_eagerness(void);
+
+/**
+ * @brief  Realtime model used the next time a call starts
+ */
+int openai_set_model(const char *model);
+
+const char *openai_model(void);
+
+/**
  * @brief  Query WebRTC status
  */
 void query_webrtc(void);
@@ -93,6 +109,16 @@ esp_codec_dev_handle_t media_sys_get_record_handle(void);
  * @brief  Get the speaker codec device (AW88298)
  */
 esp_codec_dev_handle_t media_sys_get_playback_handle(void);
+
+/**
+ * @brief  Mute or unmute the speaker amplifier. Safe to call when the codec is closed.
+ */
+void media_sys_set_playback_mute(bool mute);
+
+/**
+ * @brief  Mute the amplifier and discard buffered playback without closing the stream
+ */
+int media_sys_drop_playback(void);
 
 #ifdef __cplusplus
 }
