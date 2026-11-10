@@ -27,6 +27,7 @@ const refProperties = {
   recipeId: { type: 'string', description: 'Stable recipe id from a Chef tool result' },
   slug: { type: 'string' },
   name: { type: 'string', description: 'Use only when the id is unknown. The server resolves it.' },
+  cookbook: { type: 'string', description: 'Cookbook the user named, used with name' },
   position: { type: 'integer', minimum: 1, description: '1-based position in the latest searchRecipes list' },
   scale: { type: 'number', minimum: 0.1, maximum: 50, description: 'Batch multiplier. 1 is the printed recipe.' },
 };
@@ -49,6 +50,7 @@ export const CHEF_TOOL_DEFINITIONS: readonly ChefToolDefinition[] = [
         calorieMax: { type: 'number', description: 'Maximum calories per serving' },
         mealPrep: { type: 'boolean' },
         freezerFriendly: { type: 'boolean' },
+        excludeOffered: { type: 'boolean', description: 'Skip recipes already offered or discussed in this conversation. Use for "what else" or "something different".' },
         limit: { type: 'integer', minimum: 1, maximum: 8 },
       },
     },
@@ -64,6 +66,7 @@ export const CHEF_TOOL_DEFINITIONS: readonly ChefToolDefinition[] = [
         recipeId: { type: 'string' },
         slug: { type: 'string' },
         name: { type: 'string' },
+        cookbook: { type: 'string', description: 'Cookbook the user named, used with name' },
         position: { type: 'integer', minimum: 1 },
       },
     },

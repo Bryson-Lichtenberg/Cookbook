@@ -58,9 +58,11 @@ The device log line `Realtime session.updated` prints the model, turn type, eage
 
 Local gates are about the call, not the turn:
 
-- No OpenAI session exists until the wake word, `start`, or Wi-Fi-up is handled by `firmware/main/conversation.c`.
+- No OpenAI session exists until the wake word or the console `start` command. `firmware/main/conversation.c` owns one state machine: OFF, LISTENING, CONNECTING, IN_CALL.
 - The wake-word AFE is created with `vad_init = false` and `aec_init = false`.
-- A call ends after 20 s with no server speech/response/playback events (`SILENCE_TIMEOUT_MS`), on a new screen touch, or after the `EndConversation` tool. A 60 s stale-state cap ends a call whose event flags get stuck. Those timers do not decide when the model starts answering.
+- Wake plays a short 520 Hz tick ("heard you"). The ready chime (660→990 Hz, 150 ms) plays only when the data channel opens, which is when the session is configured and audio flows both ways. Nothing greets the user. Speak after the chime.
+- CONNECTING ends with `connect_timeout` after 15 s, or `connect_failed` if the peer or data channel drops first.
+- In IN_CALL a call ends after 20 s with no server events while nobody is speaking, no response is active, no audio is playing and no companion tool is pending (`SILENCE_TIMEOUT_MS`; a pending tool holds for at most 45 s). It also ends on a new screen touch, after the `EndConversation` goodbye, when the data channel closes, or when the peer disconnects. A 60 s stale-state cap ends a call whose flags get stuck. New user speech cancels a pending goodbye hang-up. These timers do not decide when the model starts answering.
 
 ## 7. Audio path
 
@@ -84,16 +86,39 @@ The hang-up task runs on core 1. Core 0 stays busy with capture, Opus decode, an
 
 ## 9. Tools
 
-`firmware/main/webrtc.c` registers four function tools in `session.update`, then asks for a short greeting. The same file dispatches `response.function_call_arguments.done` and function calls embedded in `response.done`, deduped by `call_id`.
+The companion attaches every tool and the Chef instructions to the session before it returns the SDP answer. The board sends no `session.update` tools and no greeting. `firmware/main/webrtc.c` still watches `response.function_call_arguments.done` and function calls in `response.done`, deduped by `call_id` in an 8-entry ring per call, but only to perform the local action:
 
-| Tool | Arguments | What the firmware does |
+| Tool | What the board does | Who answers the model |
 |---|---|---|
-| `SetLightState` | `LightState` bool, optional `LightColor` | Prints. No hardware write. |
-| `SetVolume` | `volume` 0–100 | Prints. Does not change the AW88298. |
-| `OpenDoor` | `open` bool | Prints. |
-| `EndConversation` | none | `conversation_request_end()`, then a function output that tells the model to say a short goodbye. The call hangs up when playback goes idle, or after 10 s. |
+| `EndConversation` | `conversation_request_end()`. Hangs up after the goodbye finishes playing (700 ms of quiet), or after 10 s. Speech cancels it. | Companion sideband |
+| `SetVolume` | Clamps 0–100 and calls `esp_codec_dev_set_out_vol` on the AW88298. | Companion sideband |
+| Recipe, Meal Plan, grocery tools | Marks a tool pending so the idle timer waits. | Companion sideband |
 
-Instructions tell the model to call `EndConversation` when the user is done ("that's all", "thanks, bye", "we're done"). There is no Mealie or shopping tool.
+Only the companion sends `function_call_output` and `response.create`, and it sends one `response.create` per tool batch, only if the user is not speaking, no response is active, and no newer response has started. Two owners asking for a reply was a cause of overlapping answers. The prompt allows `EndConversation` only on a clear goodbye; "thanks" or "okay" alone is not one.
+
+## Call lifecycle and diagnostics
+
+Each call gets an 8-hex call id on the board, sent as `X-Chef-Session`. The companion logs one JSONL line per event to `STATE_DIR/chef-calls.jsonl` (rotated at 5 MB) and one `call_summary`. `npm run chef:calls` prints the last calls: duration, the companion's end reason, the device's end reason, turns, responses, cancelled responses, overlaps, tools, tool errors, Realtime errors, connect time and median time to first audio. Neither file contains the OpenAI key, the device token, or transcript text. `CHEF_LOG_TRANSCRIPTS=true` adds the user's transcript text; it is off by default.
+
+Board log lines, all with `call=<id>`:
+
+- `CALL start`, `CALL ready connect_ms=… chime=…`, `CALL hangup cancelled … speech_started`, `CALL touch x=… y=…`.
+- `CALL end reason=… dur_ms=… connect_ms=… user_turns=… responses=… cancelled=… interrupts=… last_event=… last_event_ago_ms=… tool_pending=… err=…`.
+- `CALL previous call=<id> ended by reset reason=<token>` on the first boot after a reset during a call (an `RTC_NOINIT` record), also sent as `X-Chef-Boot` and `X-Chef-Prev-Call` on the next call.
+
+The board also posts the same fields to `POST /api/chef/calls/end` (device token required) from a short task after it stops WebRTC. The companion then hangs up the OpenAI call and closes the sideband.
+
+| Who ended it | Board reason | Companion reason |
+|---|---|---|
+| Screen tap | `touch` | device reason, or `reconnect_failed` / `sideband_closed` if OpenAI closed the sideband before the report arrived |
+| Spoken goodbye | `spoken_goodbye`, or `goodbye_timeout` after 10 s | same |
+| Nobody talking | `idle` (20 s) or `stale` (60 s) | same |
+| OpenAI or network | `peer_disconnected`, `data_channel_closed`, `wifi_lost` | `sideband_closed`, then `reconnect_failed` |
+| Could not connect | `connect_failed`, `connect_timeout`, `start_failed` | `create_failed` / `sideband_failed` |
+| Board crashed or reset | no `CALL end`; next boot prints `CALL previous call=…` with `panic`, `task_wdt`, `brownout`, … | the sideband closes when OpenAI ends the call |
+| Companion restart | — | `shutdown` (it hangs up live calls) |
+
+A sideband drop gets one reconnect to the same call. If that fails the companion hangs up the call, so the board hears a disconnect instead of a call with no tools.
 
 ## 10. Wake word
 
@@ -138,7 +163,7 @@ The script checks the USB device, copies `firmware/` onto the demo, turns on the
 | factory | app | 0x10000 | 6 MB |
 | model | data/spiffs | 0x610000 | 2 MB |
 
-The app binary is about 3.27 MB (`0x3200e0`), about 48% of the 6 MB factory partition.
+The app binary is about 3.28 MB (`0x321ea0`), leaving 48% of the 6 MB factory partition free. `build-flash.sh --build-only` builds without checking the USB device or flashing.
 
 Tested device, also recorded in `device.env`: port `/dev/cu.usbmodem101`, MAC `80:45:6b:4d:61:24`, ESP32-S3, 16 MB flash. The board has 8 MB quad PSRAM. It joins a 2.4 GHz network; the ESP32-S3 cannot use 5 GHz. Verified on device before this voice pass: model load, listening without an OpenAI session, and wake on "Computer". Screen-tap hang-up is implemented (`esp_lcd_touch_read_data` in `conversation.c`) and has not been confirmed by a finger yet. The checks from this pass are in the voice-quality section.
 

@@ -1,0 +1,5 @@
+voice-evals/.venv/
+voice-evals/.cache/
+voice-evals/results/
+voice-evals/**/__pycache__/
+voice-evals/**/*.pyc

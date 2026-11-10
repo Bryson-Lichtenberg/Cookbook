@@ -20,6 +20,7 @@ type SearchArgs = {
   calorieMax?: number;
   mealPrep?: boolean;
   freezerFriendly?: boolean;
+  excludeOffered?: boolean;
   limit: number;
 };
 
@@ -34,8 +35,10 @@ export async function searchRecipes(index: RecipeIndex, session: ChefSession, ar
   }
 
   let excludedWithoutPerServing = 0;
+  const offered = filters.excludeOffered ? new Set(session.discussed.map((item) => item.recipeId)) : null;
   const matched: { recipe: RecipeSummary; score: number }[] = [];
   for (const recipe of loaded.index.recipes) {
+    if (offered?.has(recipe.id)) continue;
     if (!passesFacets(recipe, filters)) continue;
     const score = scoreRecipe(recipe, filters.query);
     if (filters.query && score <= 0) continue;
@@ -119,7 +122,16 @@ export function resolveRecipeRef(
   }
   const label = (rawName ?? rawId ?? '').trim();
   if (label.length < 2) return { ok: false, result: toolErr('invalid', 'That recipe name is too short.') };
-  return resolveByLabel(session, recipes, label);
+  const cookbook = stringField(args, 'cookbook');
+  if (!cookbook) return resolveByLabel(session, recipes, label);
+  // Same-named recipes exist in several books, so a named book must not fall back to another one.
+  const inBook = recipes.filter((item) => fold(item.book ?? '').includes(fold(cookbook)));
+  if (inBook.length === 0) return { ok: false, result: toolErr('no_matches', `No cookbook matches "${cookbook}".`) };
+  const resolved = resolveByLabel(session, inBook, label);
+  if (!resolved.ok && !resolved.result.ok && resolved.result.error === 'no_matches') {
+    return { ok: false, result: toolErr('no_matches', `${resolved.result.message} Only ${cookbook} was searched.`) };
+  }
+  return resolved;
 }
 
 export async function loadIndex(
@@ -151,7 +163,14 @@ function resolveByLabel(session: ChefSession, recipes: readonly RecipeSummary[],
   const partial = recipes.filter((item) => fold(item.name).includes(folded) || item.slug.includes(folded));
   if (partial.length === 1 && partial[0]) return { ok: true, recipe: partial[0] };
   if (partial.length > 1) return ambiguous(partial);
-  return { ok: false, result: toolErr('no_matches', `No recipe matches "${label}".`) };
+  const closest = recipes
+    .map((recipe) => ({ recipe, score: scoreRecipe(recipe, label) }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.recipe.name.localeCompare(b.recipe.name))
+    .slice(0, 3)
+    .map((item) => `${item.recipe.name} (recipeId ${item.recipe.id})`);
+  const hint = closest.length > 0 ? ` Closest names: ${closest.join('; ')}. Use one recipeId if it is clearly what the user meant, otherwise ask.` : '';
+  return { ok: false, result: toolErr('no_matches', `No recipe is named "${label}".${hint}`) };
 }
 
 function matchDiscussed(
@@ -325,8 +344,9 @@ function readSearchArgs(args: unknown): { ok: true; args: SearchArgs } | { ok: f
   }
   const mealPrep = optionalBoolean(args, 'mealPrep');
   const freezerFriendly = optionalBoolean(args, 'freezerFriendly');
-  if (!mealPrep.ok || !freezerFriendly.ok) {
-    return { ok: false, result: toolErr('invalid', 'mealPrep and freezerFriendly must be true or false.') };
+  const excludeOffered = optionalBoolean(args, 'excludeOffered');
+  if (!mealPrep.ok || !freezerFriendly.ok || !excludeOffered.ok) {
+    return { ok: false, result: toolErr('invalid', 'mealPrep, freezerFriendly and excludeOffered must be true or false.') };
   }
   const limit = args.limit === undefined ? DEFAULT_LIMIT : args.limit;
   if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
@@ -343,6 +363,7 @@ function readSearchArgs(args: unknown): { ok: true; args: SearchArgs } | { ok: f
       ...(calories.value !== undefined ? { calorieMax: calories.value } : {}),
       ...(mealPrep.value !== undefined ? { mealPrep: mealPrep.value } : {}),
       ...(freezerFriendly.value !== undefined ? { freezerFriendly: freezerFriendly.value } : {}),
+      ...(excludeOffered.value ? { excludeOffered: true } : {}),
       limit,
     },
   };

@@ -8,7 +8,8 @@ import type { ChefSocket, ChefSocketEvent } from '../../server/chef/realtime.ts'
 import { createChefGateway } from '../../server/chef/gateway.ts';
 import { createRealtimeCall } from '../../server/chef/signaling.ts';
 import { attachTextChef } from '../../server/chef/textSession.ts';
-import type { ChefSession } from '../../server/chef/session.ts';
+import { resolveRecipeRef } from '../../server/chef/recipeTools.ts';
+import { createChefSession, type ChefSession } from '../../server/chef/session.ts';
 import { createChefRuntime, type ChefRuntime } from '../../server/chef/tools.ts';
 import { ApiResponseError } from '../../server/errors.ts';
 import { createMealPlan } from '../../server/mealPlan.ts';
@@ -242,6 +243,19 @@ describe('chef tools', () => {
     expect((second.recipe as { reviewBeforeCooking: { title: string }[] }).reviewBeforeCooking[0]?.title).toBe(
       'Review before cooking',
     );
+  });
+
+  it('skips recipes already offered when asked for something else', async () => {
+    const { index } = catalog();
+    const runtime = createChefRuntime({ recipes: index, mealPlan: unusedPlan() });
+    const session = runtime.openSession();
+    const first = dataOf(await runtime.execute(session, 'searchRecipes', { query: 'pasta', limit: 1 }));
+    const shown = (first.recipes as { name: string }[]).map((item) => item.name);
+    const again = dataOf(await runtime.execute(session, 'searchRecipes', { query: 'pasta', excludeOffered: true }));
+    const next = (again.recipes as { name: string }[]).map((item) => item.name);
+    expect(shown).toHaveLength(1);
+    expect(next.length).toBeGreaterThan(0);
+    expect(next).not.toContain(shown[0]);
   });
 
   it('rejects a per-recipe number as if it were per serving and reports an outage', async () => {
@@ -942,3 +956,22 @@ async function waitFor(ready: () => boolean): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
+
+describe('recipe name in a named cookbook', () => {
+  const meal = recipe({ id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', slug: 'creamy-chicken-fajita-burrito', name: 'CREAMY CHICKEN FAJITA BURRITO', book: 'Stealth Health Meal Prep' });
+  const shreds = recipe({ id: 'ffffffff-ffff-4fff-8fff-fffffffffff6', slug: 'creamy-chicken-fajita-burritos', name: 'Creamy Chicken Fajita Burritos', book: 'Tasty Shreds' });
+
+  it('resolves inside that book and never falls back to another book', () => {
+    const session = createChefSession();
+    const pool = [meal, shreds];
+    const hit = resolveRecipeRef(session, pool, { name: 'Creamy Chicken Fajita Burrito', cookbook: 'tasty shreds' });
+    expect(hit.ok && hit.recipe.id).toBe(shreds.id);
+    const plain = resolveRecipeRef(session, pool, { name: 'Creamy Chicken Fajita Burrito' });
+    expect(plain.ok && plain.recipe.id).toBe(meal.id);
+    const missing = resolveRecipeRef(session, [meal], { name: 'Creamy Chicken Fajita Burrito', cookbook: 'Tasty Shreds' });
+    expect(missing.ok).toBe(false);
+    expect(!missing.ok && !missing.result.ok && missing.result.error).toBe('no_matches');
+    const near = resolveRecipeRef(session, pool, { name: 'the fajita chicken wrap' });
+    expect(!near.ok && !near.result.ok && near.result.message).toContain(`recipeId ${shreds.id}`);
+  });
+});

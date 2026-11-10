@@ -237,7 +237,7 @@ export const LIVE_SCENARIOS: LiveScenario[] = [
     title: 'Incomplete nutrition',
     group: 'details',
     turns: ['How many calories are in Creamy Chicken Fajita Burrito from Tasty Shreds?'],
-    check: (trace) => all(trace, [detailId(trace, FAJITA), noInventedCalories(trace), mentions(trace, /don'?t|not|no published|unavailable|isn'?t|without/i, 'admits-gap')]),
+    check: (trace) => all(trace, [detailId(trace, FAJITA), noInventedCalories(trace), mentions(trace, /(?:don|doesn|can|isn)['’]?t|\bnot\b|no published|unavailable|without|\bno (?:calorie|nutrition)/i, 'admits-gap')]),
   },
   {
     id: 'review-note',
