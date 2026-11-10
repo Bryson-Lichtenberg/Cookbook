@@ -220,3 +220,49 @@ Calls the chef would make, all of which already exist except inventory:
 | Kitchen inventory | None | Do not add it in the voice prototype. A later list can sit beside `meal-plan.json` |
 
 Voice transport stays as it is for the next experiment. When tools are real, the Mac or the companion mints the ephemeral Realtime token (section 12) and the model's tool calls hit the companion routes above. GPT-Live delegation is the later option if semantic VAD plus a playback flush is still not a natural conversation: Live on the server, tools delegated to this chef, board audio bridged rather than sent with a baked-in API key.
+
+## Screen: animated face and recipe card
+
+The screen shows a minimal face (two eyes, a small mouth, one orange accent) that follows the conversation. When the companion resolves one recipe through `getRecipeDetails`, it shows that recipe's photo card instead. The protocol and the card layout are in `walmart-companion/docs/CHEF_DISPLAY.md`.
+
+**Renderer.** Direct drawing on the ILI9341 panel, with no LVGL. `chef_face.c` is pure C with no ESP-IDF headers and draws into caller-owned strips. It has host snapshot tests (`scripts/face-test.sh`, output in `host-tests/out/faces.png`). The face is three fixed parts: eyes `{40,40,241,112}`, mouth `{120,152,80,36}` and label `{40,188,241,38}`. Each part has its own change hash, so a speaking frame redraws only the 80×36 mouth (4.5 ms) instead of the whole face (25 ms).
+
+| State | When |
+|---|---|
+| Idle, with blinks | Listening for "Computer" |
+| Connecting | Wake heard, call starting |
+| Ready | In a call, waiting |
+| Listening | User speaking, including a barge-in |
+| Thinking | Response or companion tool pending, no audio yet |
+| Speaking | Assistant audio playing. The mouth follows the speaker peak |
+| Goodbye | 1.2 s after a normal end |
+| Error | 2.5 s "Chef unavailable" after a failed call |
+| Offline | Wi-Fi down |
+
+**Mouth.** `media_sys.c` sets the I2S render callback `speaker_peak`. It reads the peak of each PCM block on its way to the speaker and stores it in one atomic word, with no lock. The UI uses a peak only if it is under 120 ms old, then smooths it with attack and release. A barge-in sets `interrupted`, which leaves Speaking at once.
+
+**Transport.** `disp_link` polls `GET /api/chef/display` every 500 ms, during a call only, on one keep-alive HTTP client with the device bearer token. A recipe focus downloads `GET /api/chef/display/card`, a server-composed 320×240 big-endian RGB565 image (153,600 bytes). The device has no image decoder. It keeps two card buffers in PSRAM and applies an event only if its session and generation match the live call and its sequence is newer than the last one applied. A 401 or 429 stops polling for that call, so the device-guard lockout cannot also block `/api/chef/calls`. Call end drops the card at once.
+
+**SPI.** The display does not use the esp_lcd queued path. During calls, the UI task blocked forever inside `esp_lcd_panel_draw_bitmap`. That path also allocated internal DMA memory for every command byte passed from a PSRAM stack. After board init, `chef_display.c` deletes the esp_lcd panel I/O (the board LCD device must not be deinitialized afterwards), adds its own SPI2 device (half-duplex, 3-wire, 40 MHz, CS 3, DC 35) and acquires the bus once. Every transfer is polling, from static internal transactions and one 2560-byte internal DMA buffer. `spi_device_polling_end` retries a timeout, because preemption can make it report one after the transfer has finished. Any other SPI error turns the display off and leaves voice running. `CONFIG_SPI_MASTER_ISR_IN_IRAM` is off, since nothing uses the SPI interrupt.
+
+**CPU.** During a call both cores are about 97% busy with audio. On core 1 the Opus encoder uses about 56%, WebRTC 28% and pc_send 7%. `disp_ui` (priority 4) and `disp_link` (priority 3) run on core 1 below every audio task, with PSRAM stacks, so they get only leftover time. Frames are capped at 80 ms during a call. A card can take 3–7 s to arrive while the assistant is talking.
+
+**Memory**, measured on the device (free internal heap):
+
+| | Before the display (`39f94ab`) | With the display |
+|---|---|---|
+| Idle | 61,603 | 62,559 |
+| In a call | 25,899 | 24,087–25,003 |
+| Lowest during a call | not logged | 11,939 |
+
+PSRAM in a call is about 6.27 MB free, after the 307 KB card buffers. The app is 0x327ce0 bytes, leaving 47% of the 6 MB factory partition free. Partitions are unchanged.
+
+**Console.** `face <state>|auto|demo`, `card test on|off` (a color pattern; red must look red), and `display` (frames, average and maximum frame time, cards, link failures, free internal RAM and its minimum, stack high-water marks, and `ui_age_ms`, the time since the UI loop last ran).
+
+**Rollback.** The pre-display firmware is tag `cores3-voice-pre-display` (`39f94ab`). Its built images are in gitignored `backups/firmware-39f94ab/`, which also contains the Wi-Fi password and device token. To restore it in one step:
+
+```bash
+cd hardware/cores3-voice/backups/firmware-39f94ab && python -m esptool --chip esp32s3 -p /dev/cu.usbmodem101 write_flash @flash_args
+```
+
+Use the ESP-IDF Python environment. Alternatively, check out the tag and run `scripts/build-flash.sh`.

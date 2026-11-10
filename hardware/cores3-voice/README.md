@@ -47,6 +47,8 @@ The board listens locally for the wake word **"Computer"** and only connects to 
 
 Over USB serial, `start` begins a conversation without the wake word and `stop` ends it.
 
+The screen shows a face that follows the conversation (idle, connecting, listening, thinking, speaking with a moving mouth). When you ask about one specific recipe, it shows that recipe's photo card with its per-serving protein, calories and time. Over serial, `face demo` cycles the faces, `card test on|off` shows a color test pattern, and `display` prints display and memory stats. The `CHEF_TECHNICAL_BASELINE.md` screen section has the design, the measurements, and the one-step rollback to the firmware from before the screen.
+
 ## Local changes to the demo
 
-`firmware/` holds the files that replace the upstream demo copies on every `build-flash.sh` run: the conversation controller (`main/conversation.c`), the CoreS3 echo-cancel reference slot, touch init, a 6 MB app partition and a 2 MB speech model partition. To change the wake word, pick a different `CONFIG_SR_WN_*` option in `firmware/sdkconfig.defaults` and in `sdkconfig`. "Hey Chef" needs a custom WakeNet model.
+`firmware/` holds the files that replace the upstream demo copies on every `build-flash.sh` run: the conversation controller (`main/conversation.c`), the CoreS3 echo-cancel reference slot, touch init, the screen (`main/chef_face.c`, `chef_display.c`, `chef_display_link.c`), a 6 MB app partition and a 2 MB speech model partition. To change the wake word, pick a different `CONFIG_SR_WN_*` option in `firmware/sdkconfig.defaults` and in `sdkconfig`. "Hey Chef" needs a custom WakeNet model.

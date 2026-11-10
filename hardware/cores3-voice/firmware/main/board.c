@@ -27,6 +27,13 @@ void init_board(void)
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to init audio DAC device");
     }
+    /* display_lcd is powered by axp2101_power_manager (LCD rail and backlight)
+       inside this init. Touch uses the same controller for a different rail,
+       so the panel comes first and neither device is initialized twice. */
+    ret = esp_board_device_init(ESP_BOARD_DEVICE_NAME_DISPLAY_LCD);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "LCD not available, display is disabled");
+    }
     ret = esp_board_device_init(ESP_BOARD_DEVICE_NAME_LCD_TOUCH);
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "Touch screen not available, tap-to-end is disabled");

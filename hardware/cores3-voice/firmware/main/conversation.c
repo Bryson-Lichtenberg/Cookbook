@@ -31,6 +31,7 @@
 #include "av_render.h"
 #include "common.h"
 #include "conversation.h"
+#include "chef_display.h"
 
 #define TAG "CONVERSATION"
 
@@ -80,6 +81,8 @@ static RTC_NOINIT_ATTR call_rtc_rec_t call_rtc;
 
 static QueueHandle_t cmd_q;
 static volatile conv_state_t state = STATE_OFF;
+static volatile bool net_up;
+static volatile bool net_seen;
 static volatile uint32_t call_gen;
 static char call_id[9];
 
@@ -521,11 +524,23 @@ static void reset_call_stats(void)
     call_ready = false;
 }
 
+static bool call_ended_normally(const char *reason)
+{
+    static const char *const normal[] = { "touch", "spoken_goodbye", "goodbye_timeout", "idle", "console_stop" };
+    for (size_t i = 0; i < sizeof(normal) / sizeof(normal[0]); i++) {
+        if (strcmp(reason, normal[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void call_finish(const char *reason, bool resume_listening, bool log_touch, uint16_t touch_x, uint16_t touch_y)
 {
     if (state != STATE_CONNECTING && state != STATE_IN_CALL) {
         return;
     }
+    chef_display_call_end(call_gen, !call_ended_normally(reason));
     interrupt_clear();
     stop_webrtc();
 
@@ -669,6 +684,7 @@ static void on_ready(uint32_t gen)
     hold_logged = false;
     state = STATE_IN_CALL;
     ESP_LOGI(TAG, "CALL ready call=%s connect_ms=%" PRId64 " chime=%d", cid(), connect_ms, chime);
+    chef_display_call_begin(call_gen, call_id);
 }
 
 static void control_task(void *arg)
@@ -761,7 +777,40 @@ int conversation_init(void)
 
 void conversation_on_network(bool connected)
 {
+    net_up = connected;
+    if (connected) {
+        net_seen = true;
+    }
     post(connected ? CMD_NET_UP : CMD_NET_DOWN);
+}
+
+void conversation_ui_snapshot(chef_ui_snapshot_t *out)
+{
+    if (out == NULL) {
+        return;
+    }
+    conv_state_t now_state = state;
+    switch (now_state) {
+        case STATE_LISTENING:
+            out->phase = CHEF_UI_PHASE_LISTENING;
+            break;
+        case STATE_CONNECTING:
+            out->phase = CHEF_UI_PHASE_CONNECTING;
+            break;
+        case STATE_IN_CALL:
+            out->phase = CHEF_UI_PHASE_IN_CALL;
+            break;
+        default:
+            out->phase = CHEF_UI_PHASE_OFF;
+            break;
+    }
+    out->network_up = net_up;
+    out->network_seen = net_seen;
+    out->user_speaking = user_speaking;
+    out->response_active = response_active;
+    out->audio_playing = audio_playing;
+    out->tool_pending = tool_pending;
+    out->interrupted = interrupt_drop;
 }
 
 void conversation_start_call(void)

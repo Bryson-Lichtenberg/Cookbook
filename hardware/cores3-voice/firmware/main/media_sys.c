@@ -21,6 +21,7 @@
 #include "esp_board_manager_defs.h"
 #include "esp_board_manager_includes.h"
 #include "chime_opus.h"
+#include "chef_display.h"
 
 #define RET_ON_NULL(ptr, v) do {                                \
     if (ptr == NULL) {                                          \
@@ -141,10 +142,28 @@ static int build_capture_system(void)
     return 0;
 }
 
+/* Runs on the render thread after each I2S write. It only reads the block and stores one number. */
+static int speaker_peak(uint8_t *data, int size, void *ctx)
+{
+    (void)ctx;
+    const int16_t *samples = (const int16_t *)data;
+    int count = size / (int)sizeof(int16_t);
+    int peak = 0;
+    for (int i = 0; i < count; i += 2) {
+        int v = samples[i] < 0 ? -(int)samples[i] : samples[i];
+        if (v > peak) {
+            peak = v;
+        }
+    }
+    chef_display_note_audio_peak((uint16_t)(peak > 32767 ? 32767 : peak));
+    return 0;
+}
+
 static int build_player_system()
 {
     i2s_render_cfg_t i2s_cfg = {
         .play_handle = media_sys_get_playback_handle(),
+        .cb = speaker_peak,
     };
     player_sys.audio_render = av_render_alloc_i2s_render(&i2s_cfg);
     if (player_sys.audio_render == NULL) {

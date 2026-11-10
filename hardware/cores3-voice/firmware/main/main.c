@@ -22,6 +22,7 @@
 #include "esp_cpu.h"
 #include "common.h"
 #include "conversation.h"
+#include "chef_display.h"
 #include "esp_capture.h"
 
 static int start_chat(int argc, char **argv)
@@ -115,6 +116,57 @@ static int text_cli(int argc, char **argv)
     return 0;
 }
 
+static int face_cli(int argc, char **argv)
+{
+    static const char *names[] = {
+        "boot", "offline", "idle", "connecting", "ready",
+        "listening", "thinking", "speaking", "goodbye", "error",
+    };
+    if (argc == 2 && strcmp(argv[1], "demo") == 0) {
+        chef_display_demo();
+        return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "auto") == 0) {
+        chef_display_force_state(CHEF_FACE_STATE_COUNT);
+        return 0;
+    }
+    if (argc == 2) {
+        for (int i = 0; i < CHEF_FACE_STATE_COUNT; i++) {
+            if (strcmp(argv[1], names[i]) == 0) {
+                chef_display_force_state((chef_face_state_t)i);
+                return 0;
+            }
+        }
+    }
+    printf("face <boot|offline|idle|connecting|ready|listening|thinking|speaking|goodbye|error|auto>\n");
+    printf("face demo\n");
+    return -1;
+}
+
+static int card_cli(int argc, char **argv)
+{
+    if (argc == 3 && strcmp(argv[1], "test") == 0) {
+        if (strcmp(argv[2], "on") == 0) {
+            chef_display_test_card(true);
+            return 0;
+        }
+        if (strcmp(argv[2], "off") == 0) {
+            chef_display_test_card(false);
+            return 0;
+        }
+    }
+    printf("card test on|off\n");
+    return -1;
+}
+
+static int display_cli(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    chef_display_log_stats();
+    return 0;
+}
+
 static int init_console()
 {
     esp_console_repl_t *repl = NULL;
@@ -184,6 +236,21 @@ static int init_console()
             .command = "rec2play",
             .help = "Play recorded voice\r\n",
             .func = rec2play_cli,
+        },
+        {
+            .command = "face",
+            .help = "face <state>|auto|demo\r\n",
+            .func = face_cli,
+        },
+        {
+            .command = "card",
+            .help = "card test on|off\r\n",
+            .func = card_cli,
+        },
+        {
+            .command = "display",
+            .help = "Show display stats\r\n",
+            .func = display_cli,
         },
     };
     for (int i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
@@ -268,6 +335,9 @@ void app_main(void)
     init_board();
     media_sys_buildup();
     conversation_init();
+    if (chef_display_init() != 0) {
+        ESP_LOGW("MAIN", "Display unavailable, voice continues");
+    }
     init_console();
     network_init(WIFI_SSID, WIFI_PASSWORD, network_event_handler);
     while (1) {

@@ -51,19 +51,21 @@ fi
 cp -R "$ROOT/firmware/." "$DEMO/"
 
 # An existing sdkconfig ignores new sdkconfig.defaults entries, so carry the
-# wake-word settings into it directly.
+# wake-word and display settings into it directly.
 if [[ -f "$DEMO/sdkconfig" ]]; then
   python3 - "$DEMO/sdkconfig" << 'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
 lines = path.read_text().splitlines()
 wanted = ("CONFIG_MODEL_IN_FLASH", "CONFIG_SR_WN_WN9_COMPUTER_TTS")
-if all(f"{key}=y" in lines for key in wanted):
+unwanted = ("CONFIG_SPI_MASTER_ISR_IN_IRAM",)
+if all(f"{k}=y" in lines for k in wanted) and all(f"# {k} is not set" in lines for k in unwanted):
     raise SystemExit(0)
-lines = [l for l in lines if not any(l in (f"{k}=y", f"# {k} is not set") for k in wanted)]
-lines += [f"{key}=y" for key in wanted]
+keys = wanted + unwanted
+lines = [l for l in lines if not any(l in (f"{k}=y", f"# {k} is not set") for k in keys)]
+lines += [f"{k}=y" for k in wanted] + [f"# {k} is not set" for k in unwanted]
 path.write_text("\n".join(lines) + "\n")
-print("Enabled the Computer wake word in sdkconfig.")
+print("Updated wake-word and SPI settings in sdkconfig.")
 PY
 fi
 

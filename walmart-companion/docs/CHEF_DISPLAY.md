@@ -79,3 +79,9 @@ Both endpoints use the same `Authorization: Bearer <CHEF_DEVICE_TOKEN>` as `/api
 ## Card image
 
 The companion fetches the recipe's `min-original.webp` from Mealie by validated recipe id, crops it to fill the photo area, and draws the title and facts strip. Recipes without a photo get a consistent labeled card ("No photo in the cookbook") instead of an unrelated image; a photo that fails to load, decode, or arrive in time gets the same card labeled "Photo unavailable". Cards are cached in memory by layout version, recipe id, Mealie image key, and the exact text drawn on the card.
+
+## Limitations
+
+- During a call the CoreS3 has almost no spare CPU, so its display tasks run only in leftover time. On the device, a card appeared 3–7 seconds after the `getRecipeDetails` result, and an occasional poll timed out and was retried.
+- A general question that calls no recipe or plan tool keeps the current card until the 3-minute timeout or the call ends.
+- The screen never dims.

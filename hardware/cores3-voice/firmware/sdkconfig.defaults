@@ -31,6 +31,10 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_MODEL_IN_FLASH=y
 CONFIG_SR_WN_WN9_COMPUTER_TTS=y
 
+# The display drives SPI by polling only, so its interrupt handler can stay in
+# flash and leave that internal RAM to the voice path
+CONFIG_SPI_MASTER_ISR_IN_IRAM=n
+
 # Allocate LWIP and MbedTLS on SPIRAM
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
