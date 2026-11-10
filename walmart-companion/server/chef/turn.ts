@@ -106,6 +106,8 @@ export async function answerFunctionCalls(options: {
   decideFollowUp?: () => Promise<boolean>;
   onToolStart?: (call: FunctionCall) => void;
   onToolDone?: (call: FunctionCall, outcome: ToolOutcome) => void;
+  /** Every output of this response was sent. Runs before the continuation is decided. */
+  onBatchDone?: () => void;
 }): Promise<void> {
   const fresh = options.calls.filter((call) => {
     if (options.seen.has(call.callId)) return false;
@@ -150,6 +152,7 @@ export async function answerFunctionCalls(options: {
     });
   }
   if (options.closed()) return;
+  options.onBatchDone?.();
   if (options.decideFollowUp) {
     const go = await options.decideFollowUp();
     if (!go || options.closed()) return;

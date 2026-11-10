@@ -18,7 +18,8 @@
     "check": "npm run typecheck && npm test && npm run build",
     "chef:eval": "node --env-file-if-exists=.env --experimental-strip-types chef-evals/run.ts",
     "chef:voice": "node --env-file-if-exists=.env --experimental-strip-types voice-evals/run.ts",
-    "chef:calls": "node --env-file-if-exists=.env --experimental-strip-types server/chef/callReport.ts"
+    "chef:calls": "node --env-file-if-exists=.env --experimental-strip-types server/chef/callReport.ts",
+    "chef:cards": "node --env-file-if-exists=.env --experimental-strip-types scripts/chef-cards.ts"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^7.0.1",
@@ -34,5 +35,8 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.6",
     "vitest": "^5.1.0"
+  },
+  "dependencies": {
+    "sharp": "^0.35.5"
   }
 }

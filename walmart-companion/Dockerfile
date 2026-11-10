@@ -10,7 +10,8 @@ RUN npm run build
 FROM node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=9926
-COPY package.json ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-fund --no-audit
 COPY shared ./shared
 COPY server ./server
 COPY --from=build /app/dist ./dist

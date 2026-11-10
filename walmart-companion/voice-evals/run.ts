@@ -147,6 +147,7 @@ async function runScenario(scenario: VoiceScenario, catalog: Awaited<ReturnType<
     secrets = [apiKey, deviceToken];
     // The gateway accepts X-Chef-Session only when it matches [A-Za-z0-9-]{8,32}.
     const session = `voice-${randomBytes(6).toString('hex')}`;
+    await rm(tracePath, { force: true });
     const opened = await listen(apiKey, deviceToken, recipes, mealPlan, callLogPath, serverLog, secrets);
     server = opened.server;
     gateway = opened.gateway;

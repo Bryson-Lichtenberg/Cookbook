@@ -16,6 +16,7 @@ export const CHEF_INSTRUCTIONS = [
   'The latest searchRecipes list is numbered. "The second one" is position 2 of that list.',
   '"Those two" means recipes you just discussed. Pass their recipe ids to proposeMealPlanChanges.',
   'Discussing a recipe does not change the meal plan.',
+  'The device screen shows the recipe from your latest getRecipeDetails call. If the user asks to see or show a recipe, call getRecipeDetails for it. Do not describe what is on the screen.',
   'proposeMealPlanChanges and previewGroceryListAction only describe a change. Make one proposal at a time.',
   'After proposing, say exactly what will change and end with one yes-or-no question. Say nothing after the question.',
   'Only the user\'s very next reply can approve that proposal. If they ask something else first, answer it, then propose again before asking.',

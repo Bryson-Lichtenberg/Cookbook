@@ -24,6 +24,8 @@ export function nodeChefSocket(url: string, headers: Record<string, string>): Ch
   return new Socket(url, { headers });
 }
 
+export type ToolBatchEntry = { name: string; result: ToolResult };
+
 export type Sideband = {
   configured: Promise<void>;
   /** Expected end. Writes call_summary once and does not reconnect. */
@@ -46,6 +48,8 @@ export function attachChefSideband(options: {
   socketFactory: ChefSocketFactory;
   log: (line: string) => void;
   onClose?: () => void;
+  /** Results of the Chef tools one model response called, in call order. Must not throw. */
+  onToolResults?: (batch: readonly ToolBatchEntry[]) => void;
   fetchImpl?: typeof fetch;
   logTranscripts?: boolean;
   transcriptWaitMs?: number;
@@ -344,11 +348,24 @@ export function attachChefSideband(options: {
     if (!effect.calledTools) return;
     const snapshot = life.responsesCreated;
     const calls = completedFunctionCalls(event);
+    const batch: ToolBatchEntry[] = [];
     enqueue(() =>
       answerFunctionCalls({
         calls,
         seen,
-        execute: (name, args) => options.runtime.execute(options.chefSession, name, args),
+        execute: async (name, args) => {
+          const result = await options.runtime.execute(options.chefSession, name, args);
+          batch.push({ name, result });
+          return result;
+        },
+        onBatchDone: () => {
+          if (batch.length === 0 || !options.onToolResults) return;
+          try {
+            options.onToolResults(batch);
+          } catch {
+            // The screen is optional. A display fault must not reach the voice path.
+          }
+        },
         send,
         closed,
         followUp: { type: 'response.create' },

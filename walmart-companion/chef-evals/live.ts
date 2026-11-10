@@ -150,6 +150,23 @@ export const LIVE_SCENARIOS: LiveScenario[] = [
     },
   },
   {
+    id: 'show-that-one',
+    title: 'Show me the third one',
+    group: 'reference',
+    turns: ['Find four high-protein slow-cooker pasta recipes.', 'Show me the third one.'],
+    check: (trace) => {
+      const third = searchHits(trace)[2]?.recipeId;
+      const shown = (trace.turns[1]?.tools ?? []).filter((tool) => tool.name === 'getRecipeDetails');
+      const resolved = shown.some((tool) => arg(tool, 'position') === 3 || arg(tool, 'recipeId') === third || dataId(tool) === third);
+      const spoken = (trace.turns[1]?.replies ?? []).join(' ');
+      return all(trace, [
+        check('looked-up-third', Boolean(third) && resolved, third ?? 'no third hit'),
+        check('no-screen-talk', !/\bscreen\b|\bdisplay(ed|ing)?\b/i.test(spoken), spoken.slice(0, 160)),
+        noPlanChange(trace),
+      ]);
+    },
+  },
+  {
     id: 'add-two',
     title: 'Add the first two recipes',
     group: 'reference',

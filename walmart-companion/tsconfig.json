@@ -17,6 +17,6 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["node", "vitest/globals"]
   },
-  "include": ["src", "server", "shared", "tests", "chef-evals", "voice-evals", "vite.config.ts", "vitest.config.ts"],
+  "include": ["src", "server", "shared", "tests", "scripts", "chef-evals", "voice-evals", "vite.config.ts", "vitest.config.ts"],
   "exclude": ["node_modules", "dist", "voice-evals/.venv", "voice-evals/.cache", "voice-evals/results"]
 }

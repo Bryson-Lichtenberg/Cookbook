@@ -126,6 +126,7 @@ export function createApp(config: AppConfig): http.Server {
         log: (line) => log(redact(line)),
         redact,
         callLogPath: path.join(config.stateDir, 'chef-calls.jsonl'),
+        mealie,
       })
     : null;
 
@@ -168,6 +169,21 @@ export function createApp(config: AppConfig): http.Server {
         return;
       }
       await chef.handleEnd(req, res);
+      return;
+    }
+    if (requestUrl.pathname === '/api/chef/display/card' || requestUrl.pathname === '/api/chef/display') {
+      if (!chef) {
+        drain(req);
+        sendJson(res, 404, errorBody('not_found', 'Not found'));
+        return;
+      }
+      if (method !== 'GET') {
+        drain(req);
+        sendJson(res, 405, errorBody('method_not_allowed', 'Method not allowed'), { Allow: 'GET' });
+        return;
+      }
+      if (requestUrl.pathname === '/api/chef/display/card') await chef.handleDisplayCard(req, res, requestUrl);
+      else await chef.handleDisplay(req, res, requestUrl);
       return;
     }
     if (requestUrl.pathname === '/api/chef/calls') {
@@ -391,7 +407,9 @@ export function createApp(config: AppConfig): http.Server {
     }
     const pathname = requestUrl.pathname;
     res.on('finish', () => {
-      log(redact(`${(req.method ?? 'GET').toUpperCase()} ${pathname} ${res.statusCode} ${Math.max(0, now() - started)}ms`));
+      const status = res.statusCode;
+      if (status >= 200 && status < 300 && (pathname === '/api/chef/display' || pathname === '/api/chef/display/card')) return;
+      log(redact(`${(req.method ?? 'GET').toUpperCase()} ${pathname} ${status} ${Math.max(0, now() - started)}ms`));
     });
     void handle(req, res, requestUrl).catch((err: unknown) => {
       const message = err instanceof Error ? err.message : 'unexpected error';

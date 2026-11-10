@@ -5,9 +5,11 @@ import type { RecipeIndex } from '../recipes.ts';
 import { clientAddress } from '../auth.ts';
 import { SECURITY_HEADERS, sendEmpty, sendJson } from '../headers.ts';
 import { createCallLog, type CallTrace, type LogFields } from './callLog.ts';
+import { createCardService, type CardRequest, type PreparedCard } from './cardImage.ts';
 import { createDeviceGuard } from './deviceAuth.ts';
+import { createDisplayRegistry, type DisplaySnapshot, type DisplaySummary } from './displayState.ts';
 import { CHEF_INSTRUCTIONS } from './prompts.ts';
-import { attachChefSideband, nodeChefSocket, type ChefSocketFactory, type Sideband } from './realtime.ts';
+import { attachChefSideband, nodeChefSocket, type ChefSocketFactory, type Sideband, type ToolBatchEntry } from './realtime.ts';
 import { createRealtimeCall, hangupRealtimeCall } from './signaling.ts';
 import { createChefRuntime, SESSION_TOOL_DEFINITIONS } from './tools.ts';
 
@@ -55,6 +57,20 @@ export type ChefGatewayOptions = ChefSettings & {
   log?: (line: string) => void;
   redact?: (line: string) => string;
   callLogPath?: string;
+  /** Read-only recipe image fetch. Cards fall back when this is omitted. */
+  mealie?: {
+    fetchRecipeImage: (
+      recipeId: string,
+      fileName: string,
+    ) => Promise<{ contentType: string; contentLength?: number; body: ReadableStream<Uint8Array> | null }>;
+  };
+  /** Recipe-card lifetime. Defaults to 3 minutes. */
+  cardTtlMs?: number;
+  cardPrepareTimeoutMs?: number;
+  cardPhotoTimeoutMs?: number;
+  cardMaxImageBytes?: number;
+  /** Test hook. Replaces card preparation so a compose failure can be forced. */
+  prepareCard?: (request: CardRequest) => Promise<PreparedCard>;
   readTimeoutMs?: number;
   mutationTimeoutMs?: number;
   transcriptWaitMs?: number;
@@ -67,6 +83,10 @@ export type ChefGateway = {
   handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
   /** Device end report. Authorized, but not counted against the call budget. */
   handleEnd: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+  /** Display poll. Authorized, but not counted against the call budget. */
+  handleDisplay: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>;
+  /** Recipe card bytes for the session's current sequence. */
+  handleDisplayCard: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>;
   closeAll: () => void;
 };
 
@@ -96,6 +116,127 @@ export function createChefGateway(options: ChefGatewayOptions): ChefGateway {
   });
   const live = new Map<string, LiveCall>();
   const bySid = new Map<string, LiveCall>();
+  const summaries = new Map<string, DisplaySummary>();
+  const displays = createDisplayRegistry({
+    now,
+    ...(options.cardTtlMs !== undefined ? { cardTtlMs: options.cardTtlMs } : {}),
+    resolveSummary: (recipeId) => summaries.get(recipeId) ?? null,
+  });
+  const cards = options.prepareCard
+    ? { prepare: options.prepareCard }
+    : createCardService({
+        mealie: options.mealie ?? {
+          fetchRecipeImage: async () => {
+            throw new Error('fetch');
+          },
+        },
+        ...(options.cardPrepareTimeoutMs !== undefined ? { prepareTimeoutMs: options.cardPrepareTimeoutMs } : {}),
+        ...(options.cardPhotoTimeoutMs !== undefined ? { photoTimeoutMs: options.cardPhotoTimeoutMs } : {}),
+        ...(options.cardMaxImageBytes !== undefined ? { maxImageBytes: options.cardMaxImageBytes } : {}),
+      });
+  const cardJobs = new Map<string, Promise<Buffer>>();
+
+  async function refreshSummaries(): Promise<void> {
+    try {
+      const index = await options.recipes.getIndex();
+      summaries.clear();
+      for (const recipe of index.recipes) {
+        const nutrition = recipe.nutrition
+          ? {
+              basis: recipe.nutrition.basis,
+              ...(recipe.nutrition.calories !== undefined ? { calories: recipe.nutrition.calories } : {}),
+              ...(recipe.nutrition.proteinGrams !== undefined ? { proteinGrams: recipe.nutrition.proteinGrams } : {}),
+            }
+          : undefined;
+        summaries.set(recipe.id.toLowerCase(), {
+          name: recipe.name,
+          ...(recipe.image ? { image: recipe.image } : {}),
+          ...(recipe.totalMinutes !== undefined ? { totalMinutes: recipe.totalMinutes } : {}),
+          ...(recipe.timeText ? { timeText: recipe.timeText } : {}),
+          ...(nutrition ? { nutrition } : {}),
+        });
+      }
+    } catch {
+      // Keep the previous snapshot. The tool result still carries the title and nutrition.
+    }
+  }
+
+  function dropCards(sid: string): void {
+    const prefix = `${sid}:`;
+    for (const key of [...cardJobs.keys()]) {
+      if (key.startsWith(prefix)) cardJobs.delete(key);
+    }
+  }
+
+  function noteFocus(trace: CallTrace | undefined, snap: DisplaySnapshot): void {
+    try {
+      trace?.event('display', { mode: snap.mode, sequence: snap.sequence, photo: snap.photo });
+    } catch {
+      // A log failure must not change what the screen does.
+    }
+  }
+
+  function cardRequest(snap: DisplaySnapshot): CardRequest | null {
+    if (snap.body.mode !== 'recipe') return null;
+    const body = snap.body;
+    return {
+      recipeId: body.recipeId,
+      title: body.title,
+      hasPhoto: body.hasPhoto,
+      ...(snap.imageKey ? { imageKey: snap.imageKey } : {}),
+      ...(body.proteinGrams !== undefined ? { proteinGrams: body.proteinGrams } : {}),
+      ...(body.calories !== undefined ? { calories: body.calories } : {}),
+      ...(body.nutritionBasis ? { nutritionBasis: body.nutritionBasis } : {}),
+      ...(body.timeText ? { timeText: body.timeText } : {}),
+    };
+  }
+
+  function ensureCard(sid: string, trace: CallTrace | undefined, snap: DisplaySnapshot): Promise<Buffer> {
+    const key = `${sid}:${snap.sequence}`;
+    const existing = cardJobs.get(key);
+    if (existing) return existing;
+    const request = cardRequest(snap);
+    if (!request) return Promise.reject(new Error('compose'));
+    const job = cards.prepare(request).then(
+      (prepared) => {
+        if (prepared.photoFailure) {
+          try {
+            trace?.event('display', {
+              mode: 'recipe',
+              sequence: snap.sequence,
+              photo: false,
+              reason: prepared.photoFailure,
+            });
+          } catch {
+            // Tracing a card failure must not fail the download.
+          }
+        }
+        return prepared.bytes;
+      },
+      (error: unknown) => {
+        try {
+          trace?.event('display', { mode: 'recipe', sequence: snap.sequence, photo: false, reason: 'compose' });
+        } catch {
+          // Tracing a card failure must not hide the compose error.
+        }
+        throw error;
+      },
+    );
+    cardJobs.set(key, job);
+    void job.catch(() => undefined);
+    return job;
+  }
+
+  function noteTools(sid: string, trace: CallTrace, batch: readonly ToolBatchEntry[]): void {
+    const before = displays.get(sid, now());
+    if (before?.expired) noteFocus(trace, before);
+    displays.observe(sid, batch);
+    const after = displays.get(sid, now());
+    if (!after) return;
+    const changed = !before || before.sequence !== after.sequence || before.mode !== after.mode;
+    if (changed) noteFocus(trace, after);
+    if (after.mode === 'recipe' && changed) ensureCard(sid, trace, after);
+  }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const declared = req.headers['content-length'];
@@ -156,6 +297,9 @@ export function createChefGateway(options: ChefGatewayOptions): ChefGateway {
     trace.event('call_created', { openaiMs: Math.max(0, Date.now() - fetchStarted) });
 
     const chefSession = runtime.openSession();
+    displays.open(sid);
+    // Batches apply in order. The index read is the cache the recipe tool just filled, never the call setup path.
+    let displayChain: Promise<void> = Promise.resolve();
     const sideband = attachChefSideband({
       callId: created.callId,
       apiKey: options.openAiApiKey,
@@ -173,7 +317,18 @@ export function createChefGateway(options: ChefGatewayOptions): ChefGateway {
       ...(options.reconnectTimeoutMs !== undefined ? { reconnectTimeoutMs: options.reconnectTimeoutMs } : {}),
       onClose: () => {
         live.delete(created.callId);
-        if (bySid.get(sid)?.callId === created.callId) bySid.delete(sid);
+        const current = bySid.get(sid);
+        if (current?.callId === created.callId) bySid.delete(sid);
+        if (!current || current.callId === created.callId) {
+          displays.close(sid);
+          dropCards(sid);
+        }
+      },
+      onToolResults: (batch) => {
+        displayChain = displayChain
+          .then(() => refreshSummaries())
+          .then(() => noteTools(sid, trace, batch))
+          .catch(() => undefined);
       },
     });
     const record: LiveCall = { callId: created.callId, sid, sideband, trace };
@@ -182,6 +337,8 @@ export function createChefGateway(options: ChefGatewayOptions): ChefGateway {
     try {
       await sideband.configured;
     } catch {
+      displays.close(sid);
+      dropCards(sid);
       if (!trace.summarized) {
         trace.event('call_failed', { stage: 'sideband' });
         trace.event('hangup', { reason: 'sideband_failed' });
@@ -237,6 +394,8 @@ export function createChefGateway(options: ChefGatewayOptions): ChefGateway {
       sendEmpty(res, 204);
       return;
     }
+    displays.close(found.sid);
+    dropCards(found.sid);
     bySid.delete(found.sid);
     live.delete(found.callId);
     found.trace.event('device_end', fields);
@@ -244,6 +403,97 @@ export function createChefGateway(options: ChefGatewayOptions): ChefGateway {
     await hangupRealtimeCall(options.openAiApiKey, found.callId, fetchImpl);
     found.sideband.finish(report.reason);
     sendEmpty(res, 204);
+  }
+
+  async function handleDisplay(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    if ((req.method ?? 'GET').toUpperCase() !== 'GET') {
+      drain(req);
+      sendJson(res, 405, { error: 'method_not_allowed', message: 'Method not allowed' }, { Allow: 'GET' });
+      return;
+    }
+    drain(req);
+    const auth = guard.authorize(clientAddress(req), headerString(req.headers.authorization));
+    if (!auth.ok) {
+      sendAuth(res, auth);
+      return;
+    }
+    const session = url.searchParams.get('session') ?? '';
+    if (!SESSION_RE.test(session)) {
+      sendJson(res, 400, { error: 'bad_request', message: 'Malformed session' });
+      return;
+    }
+    const after = parseQueryInt(url.searchParams.get('after'));
+    if (after === null) {
+      sendJson(res, 400, { error: 'bad_request', message: 'Malformed after' });
+      return;
+    }
+    const snap = displays.get(session, now());
+    if (!snap) {
+      sendJson(res, 404, { error: 'not_found', message: 'Not found' });
+      return;
+    }
+    if (snap.expired) noteFocus(bySid.get(session)?.trace, snap);
+    if (snap.sequence <= after) {
+      sendEmpty(res, 204);
+      return;
+    }
+    sendJson(res, 200, snap.body);
+  }
+
+  async function handleDisplayCard(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    if ((req.method ?? 'GET').toUpperCase() !== 'GET') {
+      drain(req);
+      sendJson(res, 405, { error: 'method_not_allowed', message: 'Method not allowed' }, { Allow: 'GET' });
+      return;
+    }
+    drain(req);
+    const auth = guard.authorize(clientAddress(req), headerString(req.headers.authorization));
+    if (!auth.ok) {
+      sendAuth(res, auth);
+      return;
+    }
+    const session = url.searchParams.get('session') ?? '';
+    if (!SESSION_RE.test(session)) {
+      sendJson(res, 400, { error: 'bad_request', message: 'Malformed session' });
+      return;
+    }
+    const sequence = parseQueryInt(url.searchParams.get('sequence'));
+    if (sequence === null) {
+      sendJson(res, 400, { error: 'bad_request', message: 'Malformed sequence' });
+      return;
+    }
+    const snap = displays.get(session, now());
+    if (!snap) {
+      sendJson(res, 404, { error: 'not_found', message: 'Not found' });
+      return;
+    }
+    if (snap.expired) noteFocus(bySid.get(session)?.trace, snap);
+    if (snap.mode !== 'recipe' || snap.sequence !== sequence) {
+      sendJson(res, 409, { error: 'conflict', message: 'Card is not current' });
+      return;
+    }
+    try {
+      const bytes = await ensureCard(session, bySid.get(session)?.trace, snap);
+      const current = displays.get(session, now());
+      if (!current || current.mode !== 'recipe' || current.sequence !== sequence) {
+        if (!res.headersSent) sendJson(res, 409, { error: 'conflict', message: 'Card is not current' });
+        return;
+      }
+      if (bytes.length !== 153_600) {
+        sendJson(res, 503, { error: 'unavailable', message: 'Card could not be composed' });
+        return;
+      }
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': bytes.length,
+        'Cache-Control': 'no-store',
+        'X-Chef-Card': 'rgb565be;320x240',
+      });
+      res.end(bytes);
+    } catch {
+      if (!res.headersSent) sendJson(res, 503, { error: 'unavailable', message: 'Card could not be composed' });
+    }
   }
 
   function sessionBody(model: string): Record<string, unknown> {
@@ -273,6 +523,8 @@ export function createChefGateway(options: ChefGatewayOptions): ChefGateway {
   return {
     handle,
     handleEnd,
+    handleDisplay,
+    handleDisplayCard,
     closeAll: () => {
       const calls = [...live.values()];
       live.clear();
@@ -346,6 +598,15 @@ function blankSummary(trace: CallTrace, endReason: string): LogFields {
     realtimeErrors: 0,
     continuationsSkipped: 0,
   };
+}
+
+const QUERY_INT_RE = /^(0|[1-9]\d{0,15})$/;
+
+function parseQueryInt(raw: string | null): number | null {
+  if (raw === null || !QUERY_INT_RE.test(raw)) return null;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value)) return null;
+  return value;
 }
 
 function correlationId(raw: string | undefined): string {

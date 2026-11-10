@@ -48,6 +48,12 @@ A Meal Plan or grocery write needs all of these:
 
 The OpenAI key stays in `walmart-companion/.env`. The board stores only the device token and the companion URL, both from gitignored `hardware/cores3-voice/chef.env`. The signaling route is plain HTTP on the LAN, same as the phone UI. Do not publish port 9926 past the home network.
 
+## Display
+
+While a call is up, the board polls `GET /api/chef/display?session=<id>&after=<sequence>` about twice a second. The companion answers `204` when the screen has not changed and `200` with either the face or one recipe card. `GET /api/chef/display/card` returns the 320×240 RGB565 image for the sequence in that payload. Both routes use the device bearer token, share its lockout, and do not count against the call budget. The browser session cookie does not authorize them. Successful polls are omitted from the access log.
+
+The screen changes only from Chef's tool results: one successful `getRecipeDetails` shows that recipe, a comparison or a search, meal plan, or grocery result returns to the face, and the card expires after 3 minutes. The protocol, focus rules, and card layout are in [CHEF_DISPLAY.md](./CHEF_DISPLAY.md). Cards are composed in memory with sharp and the bundled Inter fonts. There is no extra environment variable. `npm run chef:cards -- "Recipe Name"` writes PNG previews under `chef-evals/results/cards/`.
+
 ## Meal Plan
 
 Chef calls `createRecipeIndex()` and `createMealPlan()` already constructed in `app.ts`. It does not write `meal-plan.json` itself. Grocery builds call `mealPlan.grocery({ mode: 'create' | 'update' })`.
