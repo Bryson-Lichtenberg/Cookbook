@@ -1,18 +1,24 @@
 /* Wake-word conversation control
 
-   One control task owns the state machine. The wake listener and the
-   OpenAI call never hold the microphone at the same time: the listener
-   closes the codec before the call starts and reopens it after hang-up.
+   One control task owns the state machine: OFF, LISTENING, CONNECTING,
+   IN_CALL. The wake listener and the OpenAI call never hold the microphone
+   at the same time. Idle timers run only in IN_CALL. The ready chime is
+   the signal that the user may speak.
 */
 
 #include <inttypes.h>
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_random.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_afe_sr_iface.h"
 #include "esp_afe_sr_models.h"
@@ -28,17 +34,22 @@
 
 #define TAG "CONVERSATION"
 
-#define SAMPLE_RATE        16000
-#define SILENCE_TIMEOUT_MS 20000
-#define STALE_STATE_MS     60000
-#define TOOL_HOLD_MS       45000
-#define GOODBYE_MAX_MS     10000
-#define GOODBYE_TAIL_MS    700
-#define CONTROL_PERIOD_MS  100
+#define SAMPLE_RATE         16000
+#define SILENCE_TIMEOUT_MS  20000
+#define STALE_STATE_MS      60000
+#define TOOL_HOLD_MS        45000
+#define GOODBYE_MAX_MS      10000
+#define GOODBYE_TAIL_MS     700
+#define CONNECT_TIMEOUT_MS  15000
+#define CONTROL_PERIOD_MS   100
+#define TONE_AMP            9000
+#define TICK_AMP            3500
+#define CALL_RTC_MAGIC      0x43484546u
 
 typedef enum {
     STATE_OFF,
     STATE_LISTENING,
+    STATE_CONNECTING,
     STATE_IN_CALL,
 } conv_state_t;
 
@@ -48,7 +59,10 @@ typedef enum {
     CMD_WAKE,
     CMD_START,
     CMD_END,
-    CMD_DROPPED,
+    CMD_READY,
+    CMD_CONNECT_FAILED,
+    CMD_PEER_DISCONNECTED,
+    CMD_DC_CLOSED,
 } conv_cmd_t;
 
 typedef struct {
@@ -56,9 +70,18 @@ typedef struct {
     uint32_t   gen;
 } conv_msg_t;
 
+typedef struct {
+    uint32_t magic;
+    uint32_t in_call;
+    char     call_id[9];
+} call_rtc_rec_t;
+
+static RTC_NOINIT_ATTR call_rtc_rec_t call_rtc;
+
 static QueueHandle_t cmd_q;
-static conv_state_t state = STATE_OFF;
+static volatile conv_state_t state = STATE_OFF;
 static volatile uint32_t call_gen;
+static char call_id[9];
 
 static const esp_afe_sr_iface_t *afe_handle;
 static esp_afe_sr_data_t *afe_data;
@@ -84,6 +107,23 @@ static int64_t response_started_ms;
 static bool latency_logged;
 static bool hold_logged;
 
+static int64_t connect_started_ms;
+static int64_t connect_ms;
+static int64_t ready_at_ms;
+static bool call_ready;
+static volatile int user_turns;
+static volatile int responses;
+static volatile int cancelled;
+static volatile int interrupts;
+static char last_event[64];
+static int64_t last_event_ms;
+static char last_error[48];
+
+static char boot_reason[16] = "unknown";
+static char prev_call_saved[9];
+static bool have_prev;
+static bool boot_pending = true;
+
 static esp_lcd_touch_handle_t touch;
 static bool touch_down;
 
@@ -92,13 +132,102 @@ static int64_t now_ms(void)
     return esp_timer_get_time() / 1000;
 }
 
+static const char *cid(void)
+{
+    return call_id[0] ? call_id : "-";
+}
+
+static int ms_clamp(int64_t ms)
+{
+    if (ms < 0) {
+        return 0;
+    }
+    if (ms > 2000000000) {
+        return 2000000000;
+    }
+    return (int)ms;
+}
+
+static bool call_id_ok(const char *id)
+{
+    if (id == NULL) {
+        return false;
+    }
+    for (int i = 0; i < 8; i++) {
+        char c = id[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+            return false;
+        }
+    }
+    return id[8] == '\0';
+}
+
+static const char *reset_token(esp_reset_reason_t reason)
+{
+    switch (reason) {
+        case ESP_RST_POWERON:
+            return "poweron";
+        case ESP_RST_SW:
+            return "sw";
+        case ESP_RST_PANIC:
+            return "panic";
+        case ESP_RST_INT_WDT:
+            return "int_wdt";
+        case ESP_RST_TASK_WDT:
+            return "task_wdt";
+        case ESP_RST_WDT:
+            return "wdt";
+        case ESP_RST_BROWNOUT:
+            return "brownout";
+        case ESP_RST_DEEPSLEEP:
+            return "deepsleep";
+        case ESP_RST_EXT:
+            return "ext";
+        case ESP_RST_USB:
+            return "usb";
+        case ESP_RST_JTAG:
+            return "jtag";
+        default:
+            return "unknown";
+    }
+}
+
+static void note_boot(void)
+{
+    snprintf(boot_reason, sizeof(boot_reason), "%s", reset_token(esp_reset_reason()));
+    if (call_rtc.magic == CALL_RTC_MAGIC && call_rtc.in_call == 1 && call_id_ok(call_rtc.call_id)) {
+        memcpy(prev_call_saved, call_rtc.call_id, sizeof(prev_call_saved));
+        have_prev = true;
+        ESP_LOGI(TAG, "CALL previous call=%s ended by reset reason=%s", prev_call_saved, boot_reason);
+    }
+    call_rtc.magic = CALL_RTC_MAGIC;
+    call_rtc.in_call = 0;
+    memset(call_rtc.call_id, 0, sizeof(call_rtc.call_id));
+}
+
+static void mark_call_active(void)
+{
+    call_rtc.magic = CALL_RTC_MAGIC;
+    call_rtc.in_call = 1;
+    memcpy(call_rtc.call_id, call_id, sizeof(call_rtc.call_id));
+}
+
+static void mark_call_inactive(void)
+{
+    call_rtc.magic = CALL_RTC_MAGIC;
+    call_rtc.in_call = 0;
+    memset(call_rtc.call_id, 0, sizeof(call_rtc.call_id));
+}
+
 static void post(conv_cmd_t cmd)
 {
     if (cmd_q == NULL) {
         return;
     }
     conv_msg_t msg = { .cmd = cmd, .gen = call_gen };
-    xQueueSend(cmd_q, &msg, 0);
+    if (xQueueSend(cmd_q, &msg, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "CALL control queue full cmd=%d call=%s", (int)cmd, cid());
+    }
 }
 
 static int wake_engine_init(void)
@@ -126,6 +255,7 @@ static int wake_engine_init(void)
 
 static void wake_feed_task(void *arg)
 {
+    (void)arg;
     int size = afe_handle->get_feed_chunksize(afe_data) * afe_handle->get_feed_channel_num(afe_data) * sizeof(int16_t);
     int16_t *buf = malloc(size);
     while (buf) {
@@ -148,6 +278,7 @@ static void wake_feed_task(void *arg)
 
 static void wake_fetch_task(void *arg)
 {
+    (void)arg;
     while (true) {
         if (!listen_enabled) {
             vTaskDelay(pdMS_TO_TICKS(50));
@@ -197,7 +328,7 @@ static void listen_stop(void)
 }
 
 // Plays only while the mic is open, so the shared I2S bus keeps the 64 BCLK frame the AW88298 expects
-static void play_tone(float freq_start, float freq_end, int ms)
+static void play_tone(float freq_start, float freq_end, int ms, int amplitude)
 {
     esp_codec_dev_handle_t play = media_sys_get_playback_handle();
     esp_codec_dev_sample_info_t fs = {
@@ -228,7 +359,7 @@ static void play_tone(float freq_start, float freq_end, int ms)
             } else if (frames - k < fade) {
                 env = (float)(frames - k) / fade;
             }
-            int16_t s = (int16_t)(sinf(phase) * 9000 * env);
+            int16_t s = (int16_t)(sinf(phase) * (float)amplitude * env);
             buf[2 * j] = s;
             buf[2 * j + 1] = s;
         }
@@ -249,17 +380,25 @@ static void touch_init(void)
     }
 }
 
-static bool touch_tapped(void)
+static bool touch_tapped(uint16_t *x, uint16_t *y)
 {
     if (touch == NULL || esp_lcd_touch_read_data(touch) != ESP_OK) {
         return false;
     }
-    esp_lcd_touch_point_data_t point;
+    esp_lcd_touch_point_data_t point = { 0 };
     uint8_t count = 0;
     esp_lcd_touch_get_data(touch, &point, &count, 1);
     bool down = count > 0;
     bool tapped = down && !touch_down;
     touch_down = down;
+    if (tapped) {
+        if (x) {
+            *x = point.x;
+        }
+        if (y) {
+            *y = point.y;
+        }
+    }
     return tapped;
 }
 
@@ -297,6 +436,7 @@ static void interrupt_clear(void)
  * interrupt_response is set, so this does not send response.cancel. */
 static void interrupt_begin(void)
 {
+    interrupts++;
     if (play_lock == NULL) {
         return;
     }
@@ -307,7 +447,7 @@ static void interrupt_begin(void)
         interrupt_release_ms = 0;
     }
     int ret = media_sys_drop_playback();
-    ESP_LOGI(TAG, "Dropped local playback on speech_started (flush %d)", ret);
+    ESP_LOGI(TAG, "Dropped local playback on speech_started (flush %d) call=%s", ret, cid());
     xSemaphoreGive(play_lock);
 }
 
@@ -320,7 +460,7 @@ static void interrupt_note_server_done(void)
     if (interrupt_drop && interrupt_release_ms == 0) {
         media_sys_drop_playback();
         interrupt_release_ms = now_ms() + 250;
-        ESP_LOGI(TAG, "Server finished the interrupted response; speaker stays muted 250 ms");
+        ESP_LOGI(TAG, "Server finished the interrupted response; speaker stays muted 250 ms call=%s", cid());
     }
     xSemaphoreGive(play_lock);
 }
@@ -336,7 +476,7 @@ static void interrupt_release_for_new_response(void)
         interrupt_drop = false;
         interrupt_release_ms = 0;
         media_sys_set_playback_mute(false);
-        ESP_LOGI(TAG, "Local playback resumed for the new response");
+        ESP_LOGI(TAG, "Local playback resumed for the new response call=%s", cid());
     }
     xSemaphoreGive(play_lock);
 }
@@ -351,65 +491,145 @@ static void interrupt_poll(void)
         interrupt_drop = false;
         interrupt_release_ms = 0;
         media_sys_set_playback_mute(false);
-        ESP_LOGI(TAG, "Local playback resumed after interrupt");
+        ESP_LOGI(TAG, "Local playback resumed after interrupt call=%s", cid());
     }
     xSemaphoreGive(play_lock);
 }
 
-static void call_finish(const char *reason, bool resume_listening)
+static void reset_call_stats(void)
 {
-    if (state != STATE_IN_CALL) {
-        return;
-    }
-    interrupt_clear();
-    ESP_LOGI(TAG, "Ending conversation: %s", reason);
-    stop_webrtc();
-    state = STATE_OFF;
-    if (resume_listening && network_is_connected() && listen_start() == 0) {
-        state = STATE_LISTENING;
-        play_tone(660, 440, 200);
-        ESP_LOGI(TAG, "Listening for the wake word");
-    }
-}
-
-static void call_begin(void)
-{
-    if (state == STATE_IN_CALL) {
-        return;
-    }
-    interrupt_clear();
-    if (state == STATE_LISTENING) {
-        play_tone(660, 990, 150);
-        listen_stop();
-    }
-    call_gen++;
     user_speaking = false;
     response_active = false;
     audio_playing = false;
     end_requested = false;
     goodbye_started = false;
+    end_requested_ms = 0;
     tool_pending = false;
+    tool_pending_since = 0;
     hold_logged = false;
-    last_activity_ms = now_ms();
-    state = STATE_IN_CALL;
-    ESP_LOGI(TAG, "Starting conversation");
-    if (start_webrtc() != 0) {
-        call_finish("could not connect", true);
+    latency_logged = false;
+    response_started_ms = 0;
+    user_turns = 0;
+    responses = 0;
+    cancelled = 0;
+    interrupts = 0;
+    last_event[0] = 0;
+    last_event_ms = 0;
+    last_error[0] = 0;
+    connect_ms = 0;
+    ready_at_ms = 0;
+    call_ready = false;
+}
+
+static void call_finish(const char *reason, bool resume_listening, bool log_touch, uint16_t touch_x, uint16_t touch_y)
+{
+    if (state != STATE_CONNECTING && state != STATE_IN_CALL) {
+        return;
+    }
+    interrupt_clear();
+    stop_webrtc();
+
+    int64_t now = now_ms();
+    int64_t dur = 0;
+    if (call_ready) {
+        dur = now - ready_at_ms;
+    }
+    int64_t ago = 0;
+    if (last_event[0]) {
+        ago = now - last_event_ms;
+    }
+    if (log_touch) {
+        ESP_LOGI(TAG, "CALL touch call=%s x=%u y=%u", cid(), (unsigned)touch_x, (unsigned)touch_y);
+    }
+    ESP_LOGI(TAG,
+             "CALL end call=%s reason=%s dur_ms=%" PRId64 " connect_ms=%" PRId64
+             " user_turns=%d responses=%d cancelled=%d interrupts=%d last_event=%s last_event_ago_ms=%" PRId64
+             " tool_pending=%d err=%s",
+             cid(), reason, dur < 0 ? (int64_t)0 : dur, connect_ms < 0 ? (int64_t)0 : connect_ms,
+             (int)user_turns, (int)responses, (int)cancelled, (int)interrupts,
+             last_event[0] ? last_event : "-", ago < 0 ? (int64_t)0 : ago,
+             tool_pending ? 1 : 0, last_error[0] ? last_error : "-");
+
+    chef_call_report_t report = { 0 };
+    snprintf(report.session, sizeof(report.session), "%s", call_id);
+    snprintf(report.reason, sizeof(report.reason), "%s", reason);
+    snprintf(report.last_event, sizeof(report.last_event), "%s", last_event[0] ? last_event : "-");
+    report.duration_ms = ms_clamp(dur);
+    report.connect_ms = ms_clamp(connect_ms);
+    report.last_event_ago_ms = ms_clamp(ago);
+    report.user_turns = (int)user_turns;
+    report.responses = (int)responses;
+    report.interrupts = (int)interrupts;
+    report.cancelled = (int)cancelled;
+    report.tool_pending = tool_pending ? 1 : 0;
+    snprintf(report.err, sizeof(report.err), "%s", last_error[0] ? last_error : "-");
+
+    mark_call_inactive();
+    state = STATE_OFF;
+    chef_report_call_end(&report);
+
+    if (resume_listening && network_is_connected() && listen_start() == 0) {
+        state = STATE_LISTENING;
+        play_tone(660, 440, 200, TONE_AMP);
+        ESP_LOGI(TAG, "Listening for the wake word");
     }
 }
 
-static void check_call(bool tapped)
+static void begin_call(bool tick)
+{
+    if (state != STATE_LISTENING && state != STATE_OFF) {
+        return;
+    }
+    if (tick && state == STATE_LISTENING) {
+        play_tone(520, 520, 60, TICK_AMP);
+    }
+    if (state == STATE_LISTENING) {
+        listen_stop();
+    }
+    reset_call_stats();
+    interrupt_clear();
+    call_gen++;
+    if (call_gen == 0) {
+        call_gen = 1;
+    }
+    snprintf(call_id, sizeof(call_id), "%08" PRIx32, esp_random());
+    connect_started_ms = now_ms();
+    mark_call_active();
+    state = STATE_CONNECTING;
+    ESP_LOGI(TAG, "CALL start call=%s", cid());
+    if (start_webrtc() != 0) {
+        call_finish("start_failed", true, false, 0, 0);
+    }
+}
+
+static void fail_call(uint32_t gen, const char *in_call_reason)
+{
+    if (gen != call_gen) {
+        return;
+    }
+    if (state == STATE_CONNECTING) {
+        call_finish("connect_failed", true, false, 0, 0);
+    } else if (state == STATE_IN_CALL) {
+        call_finish(in_call_reason, true, false, 0, 0);
+    }
+}
+
+static void check_call(bool tapped, uint16_t touch_x, uint16_t touch_y)
 {
     int64_t now = now_ms();
     int64_t quiet = now - last_activity_ms;
     if (tapped) {
-        call_finish("screen tapped", true);
+        call_finish("touch", true, true, touch_x, touch_y);
         return;
     }
     if (end_requested) {
         bool idle = !response_active && !audio_playing;
-        if ((goodbye_started && idle && quiet >= GOODBYE_TAIL_MS) || now - end_requested_ms >= GOODBYE_MAX_MS) {
-            call_finish("user wrapped up", true);
+        bool spoken = goodbye_started && idle && quiet >= GOODBYE_TAIL_MS;
+        bool capped = now - end_requested_ms >= GOODBYE_MAX_MS;
+        if (spoken) {
+            call_finish("spoken_goodbye", true, false, 0, 0);
+        } else if (capped) {
+            call_finish("goodbye_timeout", true, false, 0, 0);
         }
         return;
     }
@@ -419,16 +639,41 @@ static void check_call(bool tapped)
     bool busy = user_speaking || response_active || audio_playing || tool_pending;
     if (busy && quiet >= 15000 && !hold_logged) {
         hold_logged = true;
-        ESP_LOGW(TAG, "Call still open after %" PRId64 " ms quiet (user=%d response=%d audio=%d)",
-                 (int64_t)quiet, user_speaking, response_active, audio_playing);
+        ESP_LOGW(TAG, "Call still open after %" PRId64 " ms quiet (user=%d response=%d audio=%d) call=%s",
+                 (int64_t)quiet, user_speaking, response_active, audio_playing, cid());
     }
-    if ((!busy && quiet >= SILENCE_TIMEOUT_MS) || quiet >= STALE_STATE_MS) {
-        call_finish("silence", true);
+    if (!busy && quiet >= SILENCE_TIMEOUT_MS) {
+        call_finish("idle", true, false, 0, 0);
+        return;
     }
+    if (quiet >= STALE_STATE_MS) {
+        call_finish("stale", true, false, 0, 0);
+    }
+}
+
+static void on_ready(uint32_t gen)
+{
+    if (gen != call_gen || state != STATE_CONNECTING) {
+        return;
+    }
+    interrupt_clear();
+    int chime = media_sys_play_ready_chime();
+    int64_t now = now_ms();
+    connect_ms = now - connect_started_ms;
+    if (connect_ms < 0) {
+        connect_ms = 0;
+    }
+    ready_at_ms = now;
+    call_ready = true;
+    last_activity_ms = now;
+    hold_logged = false;
+    state = STATE_IN_CALL;
+    ESP_LOGI(TAG, "CALL ready call=%s connect_ms=%" PRId64 " chime=%d", cid(), connect_ms, chime);
 }
 
 static void control_task(void *arg)
 {
+    (void)arg;
     conv_msg_t msg;
     while (true) {
         if (xQueueReceive(cmd_q, &msg, pdMS_TO_TICKS(CONTROL_PERIOD_MS)) == pdTRUE) {
@@ -440,42 +685,60 @@ static void control_task(void *arg)
                     }
                     break;
                 case CMD_NET_DOWN:
-                    call_finish("Wi-Fi lost", false);
+                    if (state == STATE_CONNECTING || state == STATE_IN_CALL) {
+                        call_finish("wifi_lost", false, false, 0, 0);
+                    }
                     listen_stop();
                     state = STATE_OFF;
                     break;
                 case CMD_WAKE:
                     if (state == STATE_LISTENING) {
-                        call_begin();
+                        begin_call(true);
                     }
                     break;
                 case CMD_START:
-                    call_begin();
+                    begin_call(false);
                     break;
                 case CMD_END:
-                    call_finish("stop requested", true);
+                    call_finish("console_stop", true, false, 0, 0);
                     break;
-                case CMD_DROPPED:
-                    if (msg.gen == call_gen) {
-                        call_finish("connection closed", true);
-                    }
+                case CMD_READY:
+                    on_ready(msg.gen);
+                    break;
+                case CMD_CONNECT_FAILED:
+                    fail_call(msg.gen, "connect_failed");
+                    break;
+                case CMD_PEER_DISCONNECTED:
+                    fail_call(msg.gen, "peer_disconnected");
+                    break;
+                case CMD_DC_CLOSED:
+                    fail_call(msg.gen, "data_channel_closed");
                     break;
             }
         }
-        bool tapped = touch_tapped();
-        if (state == STATE_IN_CALL) {
+        uint16_t tx = 0;
+        uint16_t ty = 0;
+        bool tapped = touch_tapped(&tx, &ty);
+        if (state == STATE_CONNECTING) {
+            if (tapped) {
+                call_finish("touch", true, true, tx, ty);
+            } else if (now_ms() - connect_started_ms >= CONNECT_TIMEOUT_MS) {
+                call_finish("connect_timeout", true, false, 0, 0);
+            }
+        } else if (state == STATE_IN_CALL) {
             interrupt_poll();
-            check_call(tapped);
+            check_call(tapped, tx, ty);
         }
     }
 }
 
 int conversation_init(void)
 {
+    note_boot();
     rec_dev = media_sys_get_record_handle();
     rec_lock = xSemaphoreCreateMutex();
     play_lock = xSemaphoreCreateMutex();
-    cmd_q = xQueueCreate(8, sizeof(conv_msg_t));
+    cmd_q = xQueueCreate(16, sizeof(conv_msg_t));
     if (rec_dev == NULL || rec_lock == NULL || play_lock == NULL || cmd_q == NULL) {
         ESP_LOGE(TAG, "Failed to init conversation control");
         return -1;
@@ -513,6 +776,9 @@ void conversation_end_call(void)
 
 void conversation_request_end(void)
 {
+    if (state != STATE_IN_CALL) {
+        return;
+    }
     end_requested_ms = now_ms();
     goodbye_started = false;
     end_requested = true;
@@ -527,15 +793,27 @@ void conversation_note_backend_tool(void)
 
 void conversation_on_server_event(const char *type)
 {
+    if (type == NULL) {
+        return;
+    }
     last_activity_ms = now_ms();
+    last_event_ms = last_activity_ms;
+    snprintf(last_event, sizeof(last_event), "%s", type);
     if (strcmp(type, "input_audio_buffer.speech_started") == 0) {
+        user_turns++;
         user_speaking = true;
+        if (end_requested) {
+            end_requested = false;
+            goodbye_started = false;
+            ESP_LOGI(TAG, "CALL hangup cancelled call=%s speech_started", cid());
+        }
         if (assistant_output_pending()) {
             interrupt_begin();
         }
     } else if (strcmp(type, "input_audio_buffer.speech_stopped") == 0) {
         user_speaking = false;
     } else if (strcmp(type, "response.created") == 0) {
+        responses++;
         if (tool_pending) {
             tool_pending = false;
         }
@@ -554,7 +832,8 @@ void conversation_on_server_event(const char *type)
     } else if (strcmp(type, "output_audio_buffer.started") == 0) {
         audio_playing = true;
         if (!latency_logged && response_started_ms != 0) {
-            ESP_LOGI(TAG, "Response audio started after %" PRId64 " ms", (int64_t)(now_ms() - response_started_ms));
+            ESP_LOGI(TAG, "Response audio started after %" PRId64 " ms call=%s",
+                     (int64_t)(now_ms() - response_started_ms), cid());
             latency_logged = true;
         }
     } else if (strcmp(type, "output_audio_buffer.stopped") == 0 || strcmp(type, "output_audio_buffer.cleared") == 0) {
@@ -565,7 +844,59 @@ void conversation_on_server_event(const char *type)
     }
 }
 
-void conversation_on_call_dropped(void)
+void conversation_on_call_ready(void)
 {
-    post(CMD_DROPPED);
+    post(CMD_READY);
+}
+
+void conversation_on_connect_failed(void)
+{
+    post(CMD_CONNECT_FAILED);
+}
+
+void conversation_on_peer_disconnected(void)
+{
+    post(CMD_PEER_DISCONNECTED);
+}
+
+void conversation_on_data_channel_closed(void)
+{
+    post(CMD_DC_CLOSED);
+}
+
+void conversation_note_cancelled(void)
+{
+    cancelled++;
+}
+
+void conversation_note_realtime_error(const char *code)
+{
+    if (code == NULL || code[0] == '\0') {
+        code = "?";
+    }
+    snprintf(last_error, sizeof(last_error), "%s", code);
+}
+
+const char *conversation_call_id(void)
+{
+    return cid();
+}
+
+void conversation_boot_headers(const char **reason, const char **prev_call)
+{
+    if (reason == NULL || prev_call == NULL) {
+        return;
+    }
+    if (!boot_pending) {
+        *reason = NULL;
+        *prev_call = NULL;
+        return;
+    }
+    *reason = boot_reason;
+    *prev_call = have_prev ? prev_call_saved : NULL;
+}
+
+void conversation_boot_consume(void)
+{
+    boot_pending = false;
 }

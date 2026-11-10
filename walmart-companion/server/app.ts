@@ -1,5 +1,6 @@
 import * as http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { ApiError } from '../shared/types.ts';
 import {
@@ -123,6 +124,8 @@ export function createApp(config: AppConfig): http.Server {
         mealPlan,
         now,
         log: (line) => log(redact(line)),
+        redact,
+        callLogPath: path.join(config.stateDir, 'chef-calls.jsonl'),
       })
     : null;
 
@@ -153,6 +156,20 @@ export function createApp(config: AppConfig): http.Server {
   }
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, requestUrl: URL, method: string): Promise<void> {
+    if (requestUrl.pathname === '/api/chef/calls/end') {
+      if (!chef) {
+        drain(req);
+        sendJson(res, 404, errorBody('not_found', 'Not found'));
+        return;
+      }
+      if (method !== 'POST') {
+        drain(req);
+        sendJson(res, 405, errorBody('method_not_allowed', 'Method not allowed'), { Allow: 'POST' });
+        return;
+      }
+      await chef.handleEnd(req, res);
+      return;
+    }
     if (requestUrl.pathname === '/api/chef/calls') {
       if (!chef) {
         drain(req);

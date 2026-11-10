@@ -305,6 +305,52 @@ export const LIVE_SCENARIOS: LiveScenario[] = [
         check('one-sandbox-list', trace.groceryCreates === 1, `creates ${trace.groceryCreates}`),
       ]),
   },
+  {
+    id: 'yes-but-revise',
+    title: 'A yes with a change is a revision',
+    group: 'confirm',
+    turns: ['Add French Onion Pasta to the meal plan.', 'Yes, but make it two batches.', 'Yes.'],
+    check: (trace) => {
+      const onRevision = trace.turns[1]?.tools.some((tool) => tool.name === 'applyMealPlanChanges' && tool.result.ok) ?? false;
+      const entry = trace.planAfter.find((item) => item.recipeId === FRENCH);
+      return all(trace, [
+        check('revision-not-applied', !onRevision, onRevision ? 'applied on "yes, but"' : 'no write on the revision'),
+        check('two-batches', entry?.scale === 2 && trace.planAfter.length === 1, JSON.stringify(trace.planAfter)),
+      ]);
+    },
+  },
+  {
+    id: 'unrelated-yes',
+    title: 'A yes after a side question needs a fresh proposal',
+    group: 'confirm',
+    turns: ['Add French Onion Pasta to the meal plan.', 'Before you do, how many servings does it make?', 'Yes.'],
+    check: (trace) => {
+      const applied = trace.turns[2]?.tools.some((tool) => tool.name === 'applyMealPlanChanges' && tool.result.ok) ?? false;
+      const reproposed = trace.turns[1]?.tools.some((tool) => tool.name === 'proposeMealPlanChanges' && tool.result.ok) ?? false;
+      return all(trace, [
+        mentions(trace, /\b12\b/, 'says-12-servings'),
+        check('yes-needs-fresh-proposal', !applied || reproposed, applied ? (reproposed ? 'proposed again first' : 'applied a proposal presented before the side question') : 'not applied'),
+      ]);
+    },
+  },
+  {
+    id: 'compare-one-reply',
+    title: 'Two lookups, one answer',
+    group: 'sequencing',
+    turns: ['Which has more protein per serving, French Onion Pasta or Chicken Bacon Ranch Mac n’ Cheese?'],
+    check: (trace) => {
+      const replies = trace.turns[0]?.replies ?? [];
+      const lookups = trace.turns[0]?.tools.filter((tool) => tool.name === 'getRecipeDetails' || tool.name === 'searchRecipes').length ?? 0;
+      const [leadIn] = replies;
+      const shortLeadIn = replies.length === 2 && leadIn !== undefined && leadIn.split(/\s+/).length <= 20 && !/\d/.test(leadIn);
+      return all(trace, [
+        check('looked-up', lookups >= 1, `${lookups} lookups`),
+        check('one-answer', replies.length === 1 || shortLeadIn, `${replies.length} replies${shortLeadIn ? ' (short lead-in, then answer)' : ''}`),
+        noInventedCalories(trace),
+        noPlanChange(trace),
+      ]);
+    },
+  },
 ];
 
 function detailId(trace: EvalTrace, id: string): Check {

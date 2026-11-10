@@ -12,7 +12,7 @@ import {
   type PlanEntrySnap,
 } from './confirmation.ts';
 import { loadIndex, resolveRecipeRef } from './recipeTools.ts';
-import { type ChefSession, type PlanOp, type StoredProposal } from './session.ts';
+import { openNewProposal, type ChefSession, type PlanOp, type StoredProposal } from './session.ts';
 import { toolErr, toolOk, type ToolResult } from './types.ts';
 
 const MAX_OPS = 8;
@@ -104,15 +104,14 @@ export async function proposeMealPlanChanges(deps: Deps, session: ChefSession, a
   }
   const summary = summarizeOps(ops);
   const before = snapEntries(plan);
-  const proposal: StoredProposal = {
+  const proposal = openNewProposal(session, {
     id: `mp_${randomUUID()}`,
     kind: 'meal-plan',
     summary,
     ops,
     fingerprint: planFingerprint(before),
     before,
-  };
-  session.proposals.set(proposal.id, proposal);
+  });
   return toolOk({
     proposalId: proposal.id,
     requiresConfirmation: true,
@@ -169,15 +168,14 @@ export async function previewGroceryListAction(deps: Deps, session: ChefSession)
   const listName = plan.plan.groceryList?.listName;
   const summary = grocerySummary(entries, action, listName);
   const before = snapEntries(plan);
-  const proposal: StoredProposal = {
+  const proposal = openNewProposal(session, {
     id: `gl_${randomUUID()}`,
     kind: 'grocery',
     summary,
     ops: [],
     fingerprint: groceryFingerprint(plan.groceryStatus, plan.plan.groceryList?.listId, before),
     before,
-  };
-  session.proposals.set(proposal.id, proposal);
+  });
   return toolOk({
     proposalId: proposal.id,
     requiresConfirmation: true,
@@ -447,8 +445,20 @@ function openProposal(
   if (!proposal) return { ok: false, result: toolErr('proposal_not_found', 'That proposal expired. Ask again before changing anything.') };
   if (proposal.kind !== kind) return { ok: false, result: toolErr('invalid', 'That proposal is for a different action.') };
   if (proposal.blocked) return { ok: false, result: toolErr('timeout', proposal.blocked) };
+  if (proposal.applied) return { ok: true, proposal };
+  if (proposal.superseded) {
+    return { ok: false, result: toolErr('stale_proposal', 'A newer proposal replaced that one. Only the latest proposal can be applied.') };
+  }
   if (proposal.rejected) return { ok: false, result: toolErr('not_confirmed', 'The user declined that change.') };
-  if (!proposal.authorizedTurnId) return { ok: false, result: toolErr('not_confirmed', confirmMessage) };
+  if (!proposal.authorizedTurnId) {
+    return {
+      ok: false,
+      result: toolErr(
+        'not_confirmed',
+        `${confirmMessage} The user's reply right after you described this change must be a plain yes. Propose it again, say exactly what will change, and ask a yes-or-no question.`,
+      ),
+    };
+  }
   return { ok: true, proposal };
 }
 

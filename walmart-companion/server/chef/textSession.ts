@@ -1,6 +1,6 @@
 import { CHEF_INSTRUCTIONS } from './prompts.ts';
 import type { ChefSocket } from './realtime.ts';
-import { noteUserTurn, type ChefSession } from './session.ts';
+import { noteAssistantReply, noteUserTurn, type ChefSession } from './session.ts';
 import { CHEF_TOOL_DEFINITIONS } from './tools.ts';
 import {
   answerFunctionCalls,
@@ -118,11 +118,12 @@ export function attachTextChef(options: {
     pending.usage.cachedTokens += usage.cachedTokens;
     const text = assistantText(event);
     if (text) pending.replies.push(text);
+    const calls = completedFunctionCalls(event);
+    noteAssistantReply(options.session, { status, spoke: text.length > 0, calledTools: calls.length > 0 });
     if (status !== 'completed') {
       finishPending(`response ${status}`);
       return;
     }
-    const calls = completedFunctionCalls(event);
     if (calls.length === 0) {
       finishPending();
       return;

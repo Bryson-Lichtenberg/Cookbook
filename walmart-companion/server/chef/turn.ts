@@ -67,9 +67,29 @@ export function userUtterance(event: Record<string, unknown>): { id: string; tex
   return { id: `item:${id}`, text };
 }
 
+/** Voice sideband output for EndConversation and SetVolume. The text harness never offers these tools. */
+export function deviceToolOutput(call: FunctionCall): string {
+  if (call.name === 'EndConversation') return JSON.stringify({ ok: true, next: 'Say a brief goodbye.' });
+  if (call.name !== 'SetVolume') return JSON.stringify({ ok: false, error: 'invalid' });
+  let volume: unknown;
+  try {
+    const parsed = JSON.parse(call.arguments) as unknown;
+    volume = isRecord(parsed) ? parsed.volume : undefined;
+  } catch {
+    volume = undefined;
+  }
+  if (typeof volume !== 'number' || !Number.isInteger(volume) || volume < 0 || volume > 100) {
+    return JSON.stringify({ ok: false, error: 'invalid' });
+  }
+  return JSON.stringify({ ok: true, volume });
+}
+
+export type ToolOutcome = { ok: boolean; error?: string; ms: number };
+
 /**
- * Run every new function call from one completed model response, then ask for exactly one continuation.
- * Device tools are ignored so the board can answer them on its own channel.
+ * Run every new function call from one completed model response, then ask for one continuation.
+ * Device tools are answered only when deviceOutput is set. The text harness omits it, so those
+ * calls stay deduped and unanswered here.
  */
 export async function answerFunctionCalls(options: {
   calls: readonly FunctionCall[];
@@ -79,26 +99,62 @@ export async function answerFunctionCalls(options: {
   closed: () => boolean;
   followUp: Record<string, unknown>;
   log: (line: string) => void;
+  deviceOutput?: (call: FunctionCall) => string;
+  /** Resolves with a result to answer the call without executing it. */
+  beforeExecute?: (call: FunctionCall) => Promise<ToolResult | void>;
+  /** When set, followUp is sent only if this resolves true. Omitted means always send. */
+  decideFollowUp?: () => Promise<boolean>;
+  onToolStart?: (call: FunctionCall) => void;
+  onToolDone?: (call: FunctionCall, outcome: ToolOutcome) => void;
 }): Promise<void> {
-  const fresh = options.calls.filter((call) => !DEVICE_TOOL_NAMES.has(call.name) && !options.seen.has(call.callId));
+  const fresh = options.calls.filter((call) => {
+    if (options.seen.has(call.callId)) return false;
+    if (DEVICE_TOOL_NAMES.has(call.name) && !options.deviceOutput) return false;
+    return true;
+  });
   if (fresh.length === 0 || options.closed()) return;
   for (const call of fresh) {
     if (options.closed()) return;
     options.seen.add(call.callId);
-    let result: ToolResult;
+    const refused =
+      options.beforeExecute && !DEVICE_TOOL_NAMES.has(call.name) ? await options.beforeExecute(call) : undefined;
+    if (options.closed()) return;
+    const startedAt = Date.now();
+    options.onToolStart?.(call);
+    let output: string;
+    let ok = false;
+    let error: string | undefined;
     try {
-      result = await options.execute(call.name, call.arguments);
+      if (DEVICE_TOOL_NAMES.has(call.name)) {
+        output = options.deviceOutput?.(call) ?? JSON.stringify({ ok: false, error: 'invalid' });
+        const parsed = JSON.parse(output) as { ok?: boolean; error?: string };
+        ok = parsed.ok === true;
+        if (!ok) error = typeof parsed.error === 'string' ? parsed.error : 'invalid';
+      } else {
+        const result = refused ?? (await options.execute(call.name, call.arguments));
+        output = JSON.stringify(result);
+        ok = result.ok;
+        if (!result.ok) error = result.error;
+      }
     } catch {
-      result = toolErr('disconnected', 'The assistant lost its private connection.');
+      output = JSON.stringify(toolErr('disconnected', 'The assistant lost its private connection.'));
+      ok = false;
+      error = 'disconnected';
     }
+    options.onToolDone?.(call, { ok, ms: Math.max(0, Date.now() - startedAt), ...(error ? { error } : {}) });
     if (options.closed()) return;
     options.log(`chef tool ${call.name}`);
     options.send({
       type: 'conversation.item.create',
-      item: { type: 'function_call_output', call_id: call.callId, output: JSON.stringify(result) },
+      item: { type: 'function_call_output', call_id: call.callId, output },
     });
   }
-  if (!options.closed()) options.send(options.followUp);
+  if (options.closed()) return;
+  if (options.decideFollowUp) {
+    const go = await options.decideFollowUp();
+    if (!go || options.closed()) return;
+  }
+  options.send(options.followUp);
 }
 
 function textFromContent(content: unknown): string {

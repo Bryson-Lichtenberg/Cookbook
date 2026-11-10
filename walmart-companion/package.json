@@ -16,7 +16,8 @@
     "test:server": "vitest run --project server",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "check": "npm run typecheck && npm test && npm run build",
-    "chef:eval": "node --env-file-if-exists=.env --experimental-strip-types chef-evals/run.ts"
+    "chef:eval": "node --env-file-if-exists=.env --experimental-strip-types chef-evals/run.ts",
+    "chef:calls": "node --env-file-if-exists=.env --experimental-strip-types server/chef/callReport.ts"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^7.0.1",

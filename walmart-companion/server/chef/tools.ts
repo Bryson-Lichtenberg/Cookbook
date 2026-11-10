@@ -9,7 +9,15 @@ import {
 } from './mealPlanTools.ts';
 import { DEVICE_TOOL_DEFINITIONS } from './prompts.ts';
 import { getRecipeDetails, searchRecipes } from './recipeTools.ts';
-import { createChefSession, noteUserTurn, type ChefSession } from './session.ts';
+import {
+  createChefSession,
+  nextSeq,
+  noteAssistantReply,
+  noteUserTurn,
+  type AssistantReply,
+  type ChefSession,
+  type TurnOptions,
+} from './session.ts';
 import { toolErr, type ChefToolDefinition, type ToolResult } from './types.ts';
 
 const READ_TIMEOUT_MS = 8_000;
@@ -133,11 +141,14 @@ export type ChefRuntimeOptions = {
 
 export type ChefRuntime = {
   openSession: () => ChefSession;
-  noteUserTurn: (session: ChefSession, text: string) => void;
+  noteUserTurn: (session: ChefSession, text: string, options?: TurnOptions) => void;
+  noteAssistantReply: (session: ChefSession, reply: AssistantReply) => void;
+  /** Reserve the conversation position for a user turn whose transcript is still pending. */
+  reserveTurn: (session: ChefSession) => number;
   execute: (session: ChefSession, name: string, args: unknown) => Promise<ToolResult>;
 };
 
-const MUTATIONS = new Set(['applyMealPlanChanges', 'buildGroceryList']);
+export const MUTATION_TOOL_NAMES: ReadonlySet<string> = new Set(['applyMealPlanChanges', 'buildGroceryList']);
 
 export function createChefRuntime(options: ChefRuntimeOptions): ChefRuntime {
   const deps = { recipes: options.recipes, mealPlan: options.mealPlan };
@@ -149,7 +160,7 @@ export function createChefRuntime(options: ChefRuntimeOptions): ChefRuntime {
     if (!parsed.ok) return parsed.result;
     const work = dispatch(name, session, parsed.value);
     if (!work) return toolErr('invalid', `Unknown tool ${name}.`);
-    if (MUTATIONS.has(name)) return work;
+    if (MUTATION_TOOL_NAMES.has(name)) return work;
     return withTimeout(work, readTimeoutMs);
   }
 
@@ -166,9 +177,13 @@ export function createChefRuntime(options: ChefRuntimeOptions): ChefRuntime {
 
   return {
     openSession: createChefSession,
-    noteUserTurn: (session, text) => {
-      noteUserTurn(session, text);
+    noteUserTurn: (session, text, turnOptions) => {
+      noteUserTurn(session, text, turnOptions);
     },
+    noteAssistantReply: (session, reply) => {
+      noteAssistantReply(session, reply);
+    },
+    reserveTurn: (session) => nextSeq(session),
     execute: (session, name, args) => execute(session, name, args),
   };
 }

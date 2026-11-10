@@ -8,7 +8,8 @@ import type { ChefSocket, ChefSocketEvent } from '../../server/chef/realtime.ts'
 import { createChefGateway } from '../../server/chef/gateway.ts';
 import { createRealtimeCall } from '../../server/chef/signaling.ts';
 import { attachTextChef } from '../../server/chef/textSession.ts';
-import { createChefRuntime } from '../../server/chef/tools.ts';
+import type { ChefSession } from '../../server/chef/session.ts';
+import { createChefRuntime, type ChefRuntime } from '../../server/chef/tools.ts';
 import { ApiResponseError } from '../../server/errors.ts';
 import { createMealPlan } from '../../server/mealPlan.ts';
 import type { MealieClient } from '../../server/mealie.ts';
@@ -21,6 +22,11 @@ const ALFREDO = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
 const CHIPOTLE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2';
 const CAKE = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3';
 const STEW = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd4';
+
+/** Chef finished a spoken reply, which presents the newest proposal. */
+function spoke(runtime: ChefRuntime, session: ChefSession): void {
+  runtime.noteAssistantReply(session, { status: 'completed', spoke: true, calledTools: false });
+}
 
 const OFFER = 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n';
 const ANSWER = 'v=0\r\no=- 2 1 IN IP4 127.0.0.1\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n';
@@ -284,6 +290,7 @@ describe('chef tools', () => {
       expect(denied).toMatchObject({ ok: false, error: 'not_confirmed' });
       expect(adds).toBe(0);
 
+      spoke(runtime, session);
       runtime.noteUserTurn(session, 'yes');
       const args = { proposalId: proposed.proposalId, confirmed: true };
       const [first, second] = await Promise.all([
@@ -304,6 +311,7 @@ describe('chef tools', () => {
 
       const preview = dataOf(await runtime.execute(session, 'previewGroceryListAction', {}));
       expect(preview.action).toBe('create');
+      spoke(runtime, session);
       runtime.noteUserTurn(session, 'yes please');
       const built = dataOf(
         await runtime.execute(session, 'buildGroceryList', { proposalId: preview.proposalId, confirmed: true }),
@@ -312,6 +320,7 @@ describe('chef tools', () => {
       const repeat = dataOf(
         await runtime.execute(session, 'previewGroceryListAction', {}),
       );
+      spoke(runtime, session);
       runtime.noteUserTurn(session, 'yes');
       const againBuilt = dataOf(
         await runtime.execute(session, 'buildGroceryList', { proposalId: repeat.proposalId, confirmed: true }),
@@ -600,6 +609,7 @@ describe('chef reliability', () => {
       const mealPlan = await planService(dir, mealieStub());
       const runtime = createChefRuntime({ recipes: catalog().index, mealPlan });
       const session = runtime.openSession();
+      spoke(runtime, session);
       runtime.noteUserTurn(session, 'yes');
       const early = dataOf(await runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: ALFREDO }] }));
       const tooSoon = await runtime.execute(session, 'applyMealPlanChanges', {
@@ -624,6 +634,7 @@ describe('chef reliability', () => {
       expect((await mealPlan.get()).plan.entries).toEqual([]);
 
       const again = dataOf(await runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: ALFREDO }] }));
+      spoke(runtime, session);
       runtime.noteUserTurn(session, 'yes');
       runtime.noteUserTurn(session, 'wait, stop');
       const revoked = await runtime.execute(session, 'applyMealPlanChanges', {
@@ -632,9 +643,24 @@ describe('chef reliability', () => {
       });
       expect(revoked).toMatchObject({ ok: false, error: 'not_confirmed' });
 
+      spoke(runtime, session);
       runtime.noteUserTurn(session, 'yes');
-      const applied = await runtime.execute(session, 'applyMealPlanChanges', {
+      const notRepresented = await runtime.execute(session, 'applyMealPlanChanges', {
         proposalId: again.proposalId,
+        confirmed: true,
+      });
+      expect(notRepresented).toMatchObject({ ok: false, error: 'not_confirmed' });
+
+      const third = dataOf(await runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: ALFREDO }] }));
+      spoke(runtime, session);
+      runtime.noteUserTurn(session, 'yes');
+      const superseded = await runtime.execute(session, 'applyMealPlanChanges', {
+        proposalId: again.proposalId,
+        confirmed: true,
+      });
+      expect(superseded).toMatchObject({ ok: false, error: 'stale_proposal' });
+      const applied = await runtime.execute(session, 'applyMealPlanChanges', {
+        proposalId: third.proposalId,
         confirmed: true,
       });
       expect(applied.ok).toBe(true);
@@ -658,6 +684,7 @@ describe('chef reliability', () => {
       const session = runtime.openSession();
       const proposed = dataOf(await runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: ALFREDO }] }));
       await mealPlan.add({ recipeId: CHIPOTLE, scale: 1 });
+      spoke(runtime, session);
       runtime.noteUserTurn(session, 'yes');
       const stale = await runtime.execute(session, 'applyMealPlanChanges', {
         proposalId: proposed.proposalId,
@@ -668,6 +695,7 @@ describe('chef reliability', () => {
 
       const preview = dataOf(await runtime.execute(session, 'previewGroceryListAction', {}));
       await mealPlan.add({ recipeId: ALFREDO, scale: 1 });
+      spoke(runtime, session);
       runtime.noteUserTurn(session, 'yes');
       const grocery = await runtime.execute(session, 'buildGroceryList', {
         proposalId: preview.proposalId,
@@ -704,6 +732,7 @@ describe('chef reliability', () => {
       const proposed = dataOf(
         await runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: ALFREDO }, { recipeId: CHIPOTLE }] }),
       );
+      spoke(runtime, session);
       runtime.noteUserTurn(session, 'yes');
       const timed = await runtime.execute(session, 'applyMealPlanChanges', {
         proposalId: proposed.proposalId,

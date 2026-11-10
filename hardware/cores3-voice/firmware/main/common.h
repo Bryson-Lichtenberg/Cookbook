@@ -40,7 +40,33 @@ typedef struct {
    char *device_token; /*!< Chef device credential. Not an OpenAI key. */
    char *model;        /*!< Realtime model the companion should request */
    char *voice;        /*!< Voice to select */
+   char *session_id;   /*!< 8 lowercase hex chars for this call */
+   char *boot_reason;  /*!< Reset token on the first call after boot, else NULL */
+   char *prev_call_id; /*!< Call id cut off by that reset, else NULL */
 } openai_signaling_cfg_t;
+
+/**
+ * @brief  Stats posted to the companion when a call ends
+ */
+typedef struct {
+    char session[12];
+    char reason[32];
+    char last_event[64];
+    char err[48];
+    int  duration_ms;
+    int  connect_ms;
+    int  last_event_ago_ms;
+    int  user_turns;
+    int  responses;
+    int  interrupts;
+    int  cancelled;
+    int  tool_pending;
+} chef_call_report_t;
+
+/**
+ * @brief  POST /api/chef/calls/end on a short-lived task. Skips when Wi-Fi is down.
+ */
+int chef_report_call_end(const chef_call_report_t *report);
 
 /**
  * @brief  Get OpenAI signaling implementation
@@ -120,6 +146,11 @@ void media_sys_set_playback_mute(bool mute);
  * @brief  Mute the amplifier and discard buffered playback without closing the stream
  */
 int media_sys_drop_playback(void);
+
+/**
+ * @brief  Inject the ready chime into the open Opus playback stream
+ */
+int media_sys_play_ready_chime(void);
 
 #ifdef __cplusplus
 }

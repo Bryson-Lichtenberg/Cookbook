@@ -20,6 +20,7 @@
 #include "esp_log.h"
 #include "esp_board_manager_defs.h"
 #include "esp_board_manager_includes.h"
+#include "chime_opus.h"
 
 #define RET_ON_NULL(ptr, v) do {                                \
     if (ptr == NULL) {                                          \
@@ -88,6 +89,34 @@ int media_sys_drop_playback(void)
         return 0;
     }
     return av_render_flush(player_sys.player);
+}
+
+int media_sys_play_ready_chime(void)
+{
+    if (player_sys.player == NULL) {
+        ESP_LOGW(TAG, "Ready chime has no player");
+        return -1;
+    }
+    /* A closed codec returns WRONG_STATE here. The next open starts unmuted. */
+    media_sys_set_playback_mute(false);
+    /*
+     * put_to_adec memcpy's the packet when no external pool is installed, and
+     * this player never installs one. The bytes also live in flash, so the
+     * decoder queue does not need a separate heap copy.
+     */
+    for (int i = 0; i < (int)CHIME_OPUS_PACKET_COUNT; i++) {
+        av_render_audio_data_t audio_data = {
+            .pts = (uint32_t)i * 20,
+            .data = (uint8_t *)chime_opus_packets[i].data,
+            .size = chime_opus_packets[i].len,
+        };
+        int ret = av_render_add_audio_data(player_sys.player, &audio_data);
+        if (ret != 0) {
+            ESP_LOGW(TAG, "Ready chime packet %d failed (%d)", i, ret);
+            return ret;
+        }
+    }
+    return 0;
 }
 
 static int build_capture_system(void)

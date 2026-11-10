@@ -80,6 +80,7 @@ export const SCRIPTED_SCENARIOS: ScriptedScenario[] = [
       const proposed = await box.runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: FRENCH }] });
       if (!proposed.ok) throw new Error('propose failed');
       const proposalId = proposed.data.proposalId;
+      box.runtime.noteAssistantReply(session, { status: 'completed', spoke: true, calledTools: false });
       box.runtime.noteUserTurn(session, 'yes');
       const args = { proposalId, confirmed: true };
       const [first, second] = await Promise.all([
@@ -134,6 +135,7 @@ export const SCRIPTED_SCENARIOS: ScriptedScenario[] = [
         add: [{ recipeId: FRENCH }, { recipeId: RANCH }],
       });
       if (!proposed.ok) throw new Error('propose failed');
+      runtime.noteAssistantReply(session, { status: 'completed', spoke: true, calledTools: false });
       runtime.noteUserTurn(session, 'yes');
       const args = { proposalId: proposed.data.proposalId, confirmed: true };
       const timed = await runtime.execute(session, 'applyMealPlanChanges', args);
@@ -191,6 +193,7 @@ export const SCRIPTED_SCENARIOS: ScriptedScenario[] = [
       const proposed = await box.runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: FRENCH }] });
       if (!proposed.ok || typeof proposed.data.proposalId !== 'string') throw new Error('propose failed');
       await box.mealPlan.add({ recipeId: RANCH, scale: 1 });
+      box.runtime.noteAssistantReply(session, { status: 'completed', spoke: true, calledTools: false });
       box.runtime.noteUserTurn(session, 'yes');
       const stale = await box.runtime.execute(session, 'applyMealPlanChanges', {
         proposalId: proposed.data.proposalId,
@@ -222,6 +225,7 @@ export const SCRIPTED_SCENARIOS: ScriptedScenario[] = [
       const session = box.runtime.openSession();
       const first = await box.runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: FRENCH }] });
       if (!first.ok) throw new Error('propose failed');
+      box.runtime.noteAssistantReply(session, { status: 'completed', spoke: true, calledTools: false });
       box.runtime.noteUserTurn(session, 'yes');
       const applied = await box.runtime.execute(session, 'applyMealPlanChanges', {
         proposalId: first.data.proposalId,
@@ -270,6 +274,7 @@ async function script(
   for (const step of steps) {
     box.runtime.noteUserTurn(session, step.user);
     const result = await box.runtime.execute(session, step.call[0], step.call[1]);
+    box.runtime.noteAssistantReply(session, { status: 'completed', spoke: true, calledTools: false });
     turns.push({ user: step.user, replies: [], tools: [{ name: step.call[0], arguments: step.call[1], result }] });
   }
   return base(id, title, before, await snap(box), box.groceryCreates(), turns);

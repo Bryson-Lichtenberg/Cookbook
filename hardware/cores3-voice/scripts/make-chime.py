@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Synthesize the ready chime and write firmware/main/chime_opus.h.
+
+The header is checked in. Builds do not need ffmpeg. Requires python3 and
+ffmpeg with libopus.
+"""
+
+import math
+import pathlib
+import struct
+import subprocess
+import sys
+
+SR = 16000
+TONE_MS = 150
+FADE_MS = 5
+SILENCE_MS = 100
+AMP = 0.25
+F0 = 660.0
+F1 = 990.0
+BITRATE = "32k"
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+OUT = ROOT / "firmware" / "main" / "chime_opus.h"
+
+
+def pcm_bytes() -> bytes:
+    n = SR * TONE_MS // 1000
+    fade = SR * FADE_MS // 1000
+    silence = SR * SILENCE_MS // 1000
+    phase = 0.0
+    samples = []
+    for i in range(n):
+        freq = F0 + (F1 - F0) * (i / n)
+        phase += 2.0 * math.pi * freq / SR
+        env = 1.0
+        if fade > 0 and i < fade:
+            env = i / fade
+        elif fade > 0 and n - i < fade:
+            env = (n - i) / fade
+        value = math.sin(phase) * AMP * env
+        if value > 1.0:
+            value = 1.0
+        elif value < -1.0:
+            value = -1.0
+        samples.append(int(value * 32767.0))
+    samples.extend([0] * silence)
+    return struct.pack("<" + "h" * len(samples), *samples)
+
+
+def encode_opus(pcm: bytes) -> bytes:
+    proc = subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "s16le",
+            "-ar",
+            str(SR),
+            "-ac",
+            "1",
+            "-i",
+            "pipe:0",
+            "-c:a",
+            "libopus",
+            "-ar",
+            str(SR),
+            "-ac",
+            "1",
+            "-b:a",
+            BITRATE,
+            "-application",
+            "audio",
+            "-frame_duration",
+            "20",
+            "-f",
+            "ogg",
+            "pipe:1",
+        ],
+        input=pcm,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        sys.stderr.write(proc.stderr.decode("utf-8", "replace"))
+        raise SystemExit(f"ffmpeg libopus encode failed ({proc.returncode})")
+    return proc.stdout
+
+
+def ogg_packets(data: bytes) -> list[bytes]:
+    packets = []
+    partial = bytearray()
+    i = 0
+    while i < len(data):
+        if i + 27 > len(data) or data[i : i + 4] != b"OggS":
+            raise SystemExit(f"Ogg page header missing at {i}")
+        nseg = data[i + 26]
+        table = data[i + 27 : i + 27 + nseg]
+        if len(table) != nseg:
+            raise SystemExit("Truncated Ogg segment table")
+        i += 27 + nseg
+        for seg_len in table:
+            if i + seg_len > len(data):
+                raise SystemExit("Truncated Ogg segment")
+            partial += data[i : i + seg_len]
+            i += seg_len
+            if seg_len < 255:
+                packets.append(bytes(partial))
+                partial = bytearray()
+    if partial:
+        packets.append(bytes(partial))
+    return packets
+
+
+def check_opus_head(packet: bytes) -> None:
+    if len(packet) < 19 or not packet.startswith(b"OpusHead"):
+        raise SystemExit("First Ogg packet is not OpusHead")
+    channels = packet[9]
+    rate = struct.unpack_from("<I", packet, 12)[0]
+    if channels != 1 or rate != SR:
+        raise SystemExit(f"OpusHead is {channels} ch at {rate} Hz, expected 1 ch at {SR}")
+
+
+def audio_packets(packets: list[bytes]) -> list[bytes]:
+    if len(packets) < 3:
+        raise SystemExit("Ogg Opus stream is missing audio packets")
+    check_opus_head(packets[0])
+    if not packets[1].startswith(b"OpusTags"):
+        raise SystemExit("Second Ogg packet is not OpusTags")
+    audio = packets[2:]
+    if not audio or any(len(pkt) == 0 or len(pkt) > 1000 for pkt in audio):
+        raise SystemExit("Opus audio packets are empty or unexpectedly large")
+    if not 8 <= len(audio) <= 40:
+        raise SystemExit(f"Expected about 13 Opus packets, got {len(audio)}")
+    return audio
+
+
+def decoded_peak(ogg: bytes) -> int:
+    proc = subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            "pipe:0",
+            "-f",
+            "s16le",
+            "-ac",
+            "1",
+            "-ar",
+            str(SR),
+            "pipe:1",
+        ],
+        input=ogg,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    if proc.returncode != 0 or len(proc.stdout) < 2:
+        sys.stderr.write(proc.stderr.decode("utf-8", "replace"))
+        raise SystemExit("ffmpeg could not decode the chime")
+    count = len(proc.stdout) // 2
+    samples = struct.unpack("<" + "h" * count, proc.stdout[: count * 2])
+    return max(abs(sample) for sample in samples)
+
+
+def write_header(packets: list[bytes]) -> None:
+    lines = [
+        "/* Ready chime, Opus 16 kHz mono.",
+        " *",
+        " * Generated by hardware/cores3-voice/scripts/make-chime.py.",
+        " * 660 -> 990 Hz over 150 ms, 5 ms fades, 0.25 full scale,",
+        " * then 100 ms of silence. 20 ms libopus frames, application audio.",
+        " * av_render copies each packet in put_to_adec, so these bytes can",
+        " * be passed straight through.",
+        " */",
+        "",
+        "#pragma once",
+        "",
+        "#include <stddef.h>",
+        "#include <stdint.h>",
+        "",
+    ]
+    for index, packet in enumerate(packets):
+        lines.append(f"static const uint8_t chime_pkt_{index}[] = {{")
+        for offset in range(0, len(packet), 12):
+            chunk = packet[offset : offset + 12]
+            body = ", ".join(f"0x{byte:02x}" for byte in chunk)
+            lines.append(f"    {body},")
+        lines.append("};")
+        lines.append("")
+    lines.append("typedef struct {")
+    lines.append("    const uint8_t *data;")
+    lines.append("    uint16_t len;")
+    lines.append("} chime_opus_packet_t;")
+    lines.append("")
+    lines.append("static const chime_opus_packet_t chime_opus_packets[] = {")
+    for index, packet in enumerate(packets):
+        lines.append(f"    {{ chime_pkt_{index}, sizeof(chime_pkt_{index}) }},")
+    lines.append("};")
+    lines.append("")
+    lines.append("#define CHIME_OPUS_PACKET_COUNT \\")
+    lines.append("    (sizeof(chime_opus_packets) / sizeof(chime_opus_packets[0]))")
+    lines.append("")
+    OUT.write_text("\n".join(lines))
+
+
+def main() -> None:
+    ogg = encode_opus(pcm_bytes())
+    packets = audio_packets(ogg_packets(ogg))
+    peak = decoded_peak(ogg)
+    if peak < 1000:
+        raise SystemExit(f"Decoded chime is too quiet (peak {peak})")
+    write_header(packets)
+    print(f"Wrote {OUT} ({len(packets)} packets, decoded peak {peak})")
+
+
+if __name__ == "__main__":
+    main()

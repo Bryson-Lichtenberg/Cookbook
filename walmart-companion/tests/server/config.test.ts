@@ -134,6 +134,20 @@ describe('loadConfig', () => {
     const on = capture(validEnv({ CHEF_ENABLED: 'true', OPENAI_API_KEY: key, CHEF_DEVICE_TOKEN: token }));
     expect(on.code).toBeUndefined();
     expect(on.messages).toEqual([]);
-    expect(on.config?.chef).toMatchObject({ model: 'gpt-realtime-2.1', voice: 'alloy', eagerness: 'low', openAiApiKey: key, deviceToken: token });
+    expect(on.config?.chef).toMatchObject({
+      model: 'gpt-realtime-2.1',
+      voice: 'alloy',
+      eagerness: 'low',
+      openAiApiKey: key,
+      deviceToken: token,
+      logTranscripts: false,
+    });
+
+    const logged = capture(validEnv({ CHEF_ENABLED: 'true', OPENAI_API_KEY: key, CHEF_DEVICE_TOKEN: token, CHEF_LOG_TRANSCRIPTS: '1' }));
+    expect(logged.config?.chef?.logTranscripts).toBe(true);
+    const badFlag = capture(validEnv({ CHEF_ENABLED: 'true', OPENAI_API_KEY: key, CHEF_DEVICE_TOKEN: token, CHEF_LOG_TRANSCRIPTS: 'sometimes' }));
+    expect(badFlag.code).toBe(1);
+    expect(badFlag.messages).toEqual(['CHEF_LOG_TRANSCRIPTS must be true or false']);
+    expect(badFlag.messages.join('\n')).not.toContain(key);
   });
 });

@@ -5,6 +5,13 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BUILD_ONLY=0
+if [[ "${1:-}" == "--build-only" ]]; then
+  BUILD_ONLY=1
+elif [[ $# -gt 0 ]]; then
+  echo "Unknown argument: $1" >&2
+  exit 1
+fi
 # shellcheck disable=SC1091
 source "$ROOT/device.env"
 DEMO="$ROOT/upstream/esp-webrtc-solution/solutions/openai_demo"
@@ -25,7 +32,9 @@ fi
 # A leftover shell key must not be compiled in. The project CMakeLists no longer reads it.
 unset OPENAI_API_KEY
 
-"$ROOT/scripts/check-device.sh"
+if [[ "$BUILD_ONLY" -eq 0 ]]; then
+  "$ROOT/scripts/check-device.sh"
+fi
 "$ROOT/scripts/apply-wifi.sh"
 
 # ESP-IDF export.sh is intended to be sourced.
@@ -157,5 +166,9 @@ if "CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y" in text:
 print("sdkconfig targets ESP32-S3, 16MB flash, USB serial console, Computer wake word.")
 PY
 
-idf.py -p "$PORT" flash
-echo "Flashed $PORT. In this same terminal, run: idf.py -p $PORT monitor"
+if [[ "$BUILD_ONLY" -eq 0 ]]; then
+  idf.py -p "$PORT" flash
+  echo "Flashed $PORT. In this same terminal, run: idf.py -p $PORT monitor"
+else
+  echo "Build finished. Did not flash."
+fi

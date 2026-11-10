@@ -16,6 +16,8 @@
 #include "common.h"
 #include "conversation.h"
 #include <cJSON.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define TAG "OPENAI_APP"
@@ -24,6 +26,7 @@ static char turn_eagerness[16] = OPENAI_DEFAULT_EAGERNESS;
 static char active_model[32] = OPENAI_DEFAULT_MODEL;
 
 #define END_CONVERSATION_TOOL "EndConversation"
+#define FUNC_ID_RING          8
 
 #define ELEMS(a) (sizeof(a) / sizeof(a[0]))
 
@@ -60,12 +63,44 @@ struct class_t {
 
 static esp_webrtc_handle_t webrtc  = NULL;
 static class_t            *classes = NULL;
-static char                last_function_call_id[64] = {0};
+static char                func_ids[FUNC_ID_RING][64];
+static int                 func_id_pos;
+
+static void clear_function_ids(void)
+{
+    memset(func_ids, 0, sizeof(func_ids));
+    func_id_pos = 0;
+}
+
+static bool function_already_ran(const char *call_id)
+{
+    if (call_id == NULL || call_id[0] == '\0') {
+        return false;
+    }
+    for (int i = 0; i < FUNC_ID_RING; i++) {
+        if (strcmp(func_ids[i], call_id) == 0) {
+            return true;
+        }
+    }
+    snprintf(func_ids[func_id_pos], sizeof(func_ids[0]), "%s", call_id);
+    func_id_pos = (func_id_pos + 1) % FUNC_ID_RING;
+    return false;
+}
 
 static int set_speaker_volume(attribute_t *attr)
 {
-    printf("Volume set to %d\n", attr->i_value);
-    return 0;
+    int volume = attr->i_value;
+    if (volume < 0) {
+        volume = 0;
+    }
+    if (volume > 100) {
+        volume = 100;
+    }
+    attr->i_value = volume;
+    esp_codec_dev_handle_t play = media_sys_get_playback_handle();
+    int ret = play ? esp_codec_dev_set_out_vol(play, volume) : -1;
+    ESP_LOGI(TAG, "SetVolume %d result=%d call=%s", volume, ret, conversation_call_id());
+    return ret == ESP_CODEC_DEV_OK ? 0 : -1;
 }
 
 static class_t *build_volume_class(void)
@@ -134,7 +169,8 @@ static int send_datachannel_json(cJSON *root)
         return -1;
     }
     const cJSON *event_type = cJSON_GetObjectItemCaseSensitive(root, "type");
-    ESP_LOGI(TAG, "Send data channel %s", cJSON_IsString(event_type) ? event_type->valuestring : "?");
+    ESP_LOGI(TAG, "Send data channel %s call=%s",
+             cJSON_IsString(event_type) ? event_type->valuestring : "?", conversation_call_id());
     int ret = esp_webrtc_send_custom_data(webrtc, ESP_WEBRTC_CUSTOM_DATA_VIA_DATA_CHANNEL,
                                           (uint8_t *)json_string, strlen(json_string));
     free(json_string);
@@ -185,15 +221,16 @@ static void log_session_updated(cJSON *root)
     const cJSON *create_response = turn ? cJSON_GetObjectItemCaseSensitive(turn, "create_response") : NULL;
     const cJSON *interrupt_response = turn ? cJSON_GetObjectItemCaseSensitive(turn, "interrupt_response") : NULL;
     if (!cJSON_IsString(type) || strcmp(type->valuestring, "semantic_vad") != 0) {
-        ESP_LOGE(TAG, "Realtime session.updated did not accept semantic_vad");
+        ESP_LOGE(TAG, "Realtime session.updated did not accept semantic_vad call=%s", conversation_call_id());
         return;
     }
-    ESP_LOGI(TAG, "Realtime session.updated model=%s turn=%s eagerness=%s create_response=%s interrupt_response=%s",
+    ESP_LOGI(TAG, "Realtime session.updated model=%s turn=%s eagerness=%s create_response=%s interrupt_response=%s call=%s",
              cJSON_IsString(model) ? model->valuestring : "?",
              type->valuestring,
              cJSON_IsString(eagerness) ? eagerness->valuestring : "?",
              cJSON_IsBool(create_response) ? (cJSON_IsTrue(create_response) ? "true" : "false") : "?",
-             cJSON_IsBool(interrupt_response) ? (cJSON_IsTrue(interrupt_response) ? "true" : "false") : "?");
+             cJSON_IsBool(interrupt_response) ? (cJSON_IsTrue(interrupt_response) ? "true" : "false") : "?",
+             conversation_call_id());
 }
 
 static int match_and_execute(cJSON *cur, attribute_t *attr)
@@ -230,56 +267,18 @@ static int match_and_execute(cJSON *cur, attribute_t *attr)
     return 1; // Success
 }
 
-static int send_function_call_output(const char *call_id, const char *output_json)
-{
-    if (call_id == NULL || output_json == NULL) {
-        return -1;
-    }
-    cJSON *root = cJSON_CreateObject();
-    cJSON *item = cJSON_CreateObject();
-    if (root == NULL || item == NULL) {
-        cJSON_Delete(root);
-        cJSON_Delete(item);
-        return -1;
-    }
-    cJSON_AddStringToObject(root, "type", "conversation.item.create");
-    cJSON_AddStringToObject(item, "type", "function_call_output");
-    cJSON_AddStringToObject(item, "call_id", call_id);
-    cJSON_AddStringToObject(item, "output", output_json);
-    cJSON_AddItemToObject(root, "item", item);
-    int ret = send_datachannel_json(root);
-    cJSON_Delete(root);
-    if (ret != 0) {
-        return ret;
-    }
-
-    /* Ask the model to continue after receiving tool output */
-    cJSON *resp = cJSON_CreateObject();
-    if (resp == NULL) {
-        return -1;
-    }
-    cJSON_AddStringToObject(resp, "type", "response.create");
-    ret = send_datachannel_json(resp);
-    cJSON_Delete(resp);
-    return ret;
-}
-
 static int execute_function_call(const char *name, const char *arguments, const char *call_id)
 {
     if (name == NULL || arguments == NULL) {
         return -1;
     }
-    /* GA may emit both function_call_arguments.done and response.done for one call */
-    if (call_id && call_id[0] && strcmp(last_function_call_id, call_id) == 0) {
+    /* One response can carry several calls, and both arguments.done and response.done deliver them. */
+    if (function_already_ran(call_id)) {
         return 0;
     }
-    if (call_id && call_id[0]) {
-        strncpy(last_function_call_id, call_id, sizeof(last_function_call_id) - 1);
-        last_function_call_id[sizeof(last_function_call_id) - 1] = 0;
-    }
-    ESP_LOGI(TAG, "Function call %s", name);
+    ESP_LOGI(TAG, "Function call %s call=%s", name, conversation_call_id());
 
-    /* Recipe and meal-plan tools belong to the companion sideband. Answering them here would run them twice. */
+    /* The companion owns tool outputs and the following response. Answering here would run them twice. */
     if (strcmp(name, END_CONVERSATION_TOOL) != 0 && strcmp(name, "SetVolume") != 0) {
         conversation_note_backend_tool();
         return 0;
@@ -287,18 +286,12 @@ static int execute_function_call(const char *name, const char *arguments, const 
 
     if (strcmp(name, END_CONVERSATION_TOOL) == 0) {
         conversation_request_end();
-        if (call_id) {
-            send_function_call_output(call_id, "{\"ok\":true,\"next\":\"say a brief goodbye\"}");
-        }
         return 0;
     }
 
-    cJSON *args_root = cJSON_Parse(arguments);
+    cJSON *args_root = cJSON_ParseWithLength(arguments, strlen(arguments));
     if (!args_root) {
-        printf("Error parsing arguments JSON\n");
-        if (call_id) {
-            send_function_call_output(call_id, "{\"ok\":false,\"error\":\"invalid arguments\"}");
-        }
+        ESP_LOGW(TAG, "SetVolume arguments were not JSON call=%s", conversation_call_id());
         return -1;
     }
 
@@ -316,18 +309,40 @@ static int execute_function_call(const char *name, const char *arguments, const 
         iter = iter->next;
     }
     cJSON_Delete(args_root);
-
-    if (call_id) {
-        send_function_call_output(call_id, matched ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"unknown function\"}");
+    if (!matched) {
+        ESP_LOGW(TAG, "SetVolume did not apply call=%s", conversation_call_id());
+        return -1;
     }
-    return matched ? 0 : -1;
+    return 0;
 }
 
-static int process_json(const char *json_data)
+static void log_response_done(const cJSON *response)
 {
-    cJSON *root = cJSON_Parse(json_data);
+    const cJSON *status = response ? cJSON_GetObjectItemCaseSensitive(response, "status") : NULL;
+    const char *status_s = cJSON_IsString(status) ? status->valuestring : "?";
+    if (strcmp(status_s, "completed") == 0) {
+        ESP_LOGI(TAG, "response.done status=completed call=%s", conversation_call_id());
+        return;
+    }
+    const cJSON *details = response ? cJSON_GetObjectItemCaseSensitive(response, "status_details") : NULL;
+    const cJSON *why = details ? cJSON_GetObjectItemCaseSensitive(details, "reason") : NULL;
+    char reason_buf[48];
+    const char *reason_s = "-";
+    if (cJSON_IsString(why) && why->valuestring && why->valuestring[0]) {
+        snprintf(reason_buf, sizeof(reason_buf), "%s", why->valuestring);
+        reason_s = reason_buf;
+    }
+    ESP_LOGI(TAG, "CALL response_done call=%s status=%s reason=%s", conversation_call_id(), status_s, reason_s);
+    if (strcmp(status_s, "cancelled") == 0) {
+        conversation_note_cancelled();
+    }
+}
+
+static int process_json(const char *json_data, size_t len)
+{
+    cJSON *root = cJSON_ParseWithLength(json_data, len);
     if (!root) {
-        printf("Error parsing JSON data\n");
+        ESP_LOGW(TAG, "Ignored a data-channel message that was not JSON call=%s", conversation_call_id());
         return -1;
     }
 
@@ -342,7 +357,9 @@ static int process_json(const char *json_data)
         strcmp(type->valuestring, "invalid_request_error") == 0) {
         const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
         const cJSON *code = error ? cJSON_GetObjectItemCaseSensitive(error, "code") : NULL;
-        ESP_LOGE(TAG, "Realtime error code=%s", cJSON_IsString(code) ? code->valuestring : "?");
+        const char *code_s = cJSON_IsString(code) ? code->valuestring : "?";
+        conversation_note_realtime_error(code_s);
+        ESP_LOGE(TAG, "Realtime error code=%s call=%s", code_s, conversation_call_id());
         cJSON_Delete(root);
         return -1;
     }
@@ -369,8 +386,7 @@ static int process_json(const char *json_data)
     /* GA also embeds completed function calls in response.done */
     if (strcmp(type->valuestring, "response.done") == 0) {
         const cJSON *response = cJSON_GetObjectItemCaseSensitive(root, "response");
-        const cJSON *status = response ? cJSON_GetObjectItemCaseSensitive(response, "status") : NULL;
-        ESP_LOGI(TAG, "response.done status=%s", cJSON_IsString(status) ? status->valuestring : "?");
+        log_response_done(response);
         const cJSON *output = response ? cJSON_GetObjectItemCaseSensitive(response, "output") : NULL;
         if (cJSON_IsArray(output)) {
             cJSON *item = NULL;
@@ -399,44 +415,29 @@ static int process_json(const char *json_data)
 static int webrtc_data_handler(esp_webrtc_custom_data_via_t via, uint8_t *data, int size, void *ctx)
 {
     (void)via;
-    (void)size;
     (void)ctx;
-    process_json((const char *)data);
+    if (data == NULL || size <= 0) {
+        return 0;
+    }
+    process_json((const char *)data, (size_t)size);
     return 0;
-}
-
-static int send_response(char *text)
-{
-    if (webrtc == NULL) {
-        ESP_LOGE(TAG, "WebRTC not started yet");
-        return -1;
-    }
-    cJSON *root = cJSON_CreateObject();
-    cJSON *response = cJSON_CreateObject();
-    cJSON *modalities = cJSON_CreateArray();
-    if (root == NULL || response == NULL || modalities == NULL) {
-        cJSON_Delete(root);
-        cJSON_Delete(response);
-        cJSON_Delete(modalities);
-        return -1;
-    }
-    cJSON_AddStringToObject(root, "type", "response.create");
-    cJSON_AddItemToArray(modalities, cJSON_CreateString("audio"));
-    cJSON_AddItemToObject(response, "output_modalities", modalities);
-    cJSON_AddStringToObject(response, "instructions", text);
-    cJSON_AddItemToObject(root, "response", response);
-    int ret = send_datachannel_json(root);
-    cJSON_Delete(root);
-    return ret;
 }
 
 static int webrtc_event_handler(esp_webrtc_event_t *event, void *ctx)
 {
-    printf("====================Event %d======================\n", event->type);
-    if (event->type == ESP_WEBRTC_EVENT_CONNECT_FAILED || event->type == ESP_WEBRTC_EVENT_DISCONNECTED) {
-        conversation_on_call_dropped();
-    }
-    if (event->type == ESP_WEBRTC_EVENT_DATA_CHANNEL_CONNECTED) {
+    (void)ctx;
+    ESP_LOGI(TAG, "WebRTC event %d call=%s", (int)event->type, conversation_call_id());
+    if (event->type == ESP_WEBRTC_EVENT_CONNECT_FAILED) {
+        conversation_on_connect_failed();
+    } else if (event->type == ESP_WEBRTC_EVENT_DISCONNECTED) {
+        conversation_on_peer_disconnected();
+    } else if (event->type == ESP_WEBRTC_EVENT_DATA_CHANNEL_CLOSED ||
+               event->type == ESP_WEBRTC_EVENT_DATA_CHANNEL_DISCONNECTED) {
+        conversation_on_data_channel_closed();
+    } else if (event->type == ESP_WEBRTC_EVENT_DATA_CHANNEL_CONNECTED) {
+        if (webrtc == NULL) {
+            return 0;
+        }
         // As ESP32 act as SCTP server, it does not create data channel automatically
         // Here manually create one data channel (OpenAI samples use label "oai-events")
         esp_peer_data_channel_cfg_t cfg = {
@@ -445,10 +446,9 @@ static int webrtc_event_handler(esp_webrtc_event_t *event, void *ctx)
         esp_peer_handle_t peer_handle = NULL;
         esp_webrtc_get_peer_connection(webrtc, &peer_handle);
         esp_peer_create_data_channel(peer_handle, &cfg);
-    }
-    if (event->type == ESP_WEBRTC_EVENT_DATA_CHANNEL_OPENED) {
-        /* Tools and instructions are already on the session. The companion attached them before returning SDP. */
-        send_response("Greet the user briefly as Chef and ask how you can help with meals.");
+    } else if (event->type == ESP_WEBRTC_EVENT_DATA_CHANNEL_OPENED) {
+        /* The companion owns the greeting. The ready chime is the user's cue to speak. */
+        conversation_on_call_ready();
     }
     return 0;
 }
@@ -503,7 +503,7 @@ int openai_set_turn_eagerness(const char *eagerness)
     }
     strncpy(turn_eagerness, eagerness, sizeof(turn_eagerness) - 1);
     turn_eagerness[sizeof(turn_eagerness) - 1] = 0;
-    ESP_LOGI(TAG, "Turn eagerness set to %s", turn_eagerness);
+    ESP_LOGI(TAG, "Turn eagerness set to %s call=%s", turn_eagerness, conversation_call_id());
     if (webrtc == NULL) {
         return 0;
     }
@@ -547,14 +547,18 @@ const char *openai_model(void)
 int start_webrtc(void)
 {
     build_classes();
+    clear_function_ids();
     if (network_is_connected() == false) {
-        ESP_LOGE(TAG, "Wifi not connected yet");
+        ESP_LOGE(TAG, "Wifi not connected yet call=%s", conversation_call_id());
         return -1;
     }
     if (webrtc) {
         esp_webrtc_close(webrtc);
         webrtc = NULL;
     }
+    const char *boot_reason = NULL;
+    const char *prev_call = NULL;
+    conversation_boot_headers(&boot_reason, &prev_call);
     esp_peer_default_cfg_t peer_cfg = {
         .agent_recv_timeout = 500,
         .ice_use_lite_mode = true,
@@ -564,8 +568,12 @@ int start_webrtc(void)
         .device_token = CHEF_DEVICE_TOKEN,
         .model = active_model,
         .voice = OPENAI_DEFAULT_VOICE,
+        .session_id = (char *)conversation_call_id(),
+        .boot_reason = (char *)boot_reason,
+        .prev_call_id = (char *)prev_call,
     };
-    ESP_LOGI(TAG, "Opening Realtime call model=%s eagerness=%s", active_model, turn_eagerness);
+    ESP_LOGI(TAG, "Opening Realtime call model=%s eagerness=%s call=%s",
+             active_model, turn_eagerness, conversation_call_id());
     esp_webrtc_cfg_t cfg = {
         .peer_cfg = {
             .audio_info = {
@@ -591,7 +599,7 @@ int start_webrtc(void)
     };
     int ret = esp_webrtc_open(&cfg, &webrtc);
     if (ret != 0) {
-        ESP_LOGE(TAG, "Fail to open webrtc");
+        ESP_LOGE(TAG, "Fail to open webrtc call=%s", conversation_call_id());
         return ret;
     }
     // Set media provider
@@ -605,7 +613,7 @@ int start_webrtc(void)
     // Start webrtc
     ret = esp_webrtc_start(webrtc);
     if (ret != 0) {
-        ESP_LOGE(TAG, "Fail to start webrtc");
+        ESP_LOGE(TAG, "Fail to start webrtc call=%s", conversation_call_id());
     }
     return ret;
 }

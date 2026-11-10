@@ -1,8 +1,9 @@
 /* Wake-word conversation control
 
-   The device listens locally for the wake word, opens an OpenAI Realtime
-   call when it hears it, and hangs up after silence, a screen tap, or when
-   the assistant reports the user is done.
+   The device listens locally for the wake word. A wake moves it to
+   CONNECTING, and the ready chime marks IN_CALL. The call then hangs up
+   after idle time, a screen tap, or when the assistant reports the user
+   is done.
 */
 
 #pragma once
@@ -49,9 +50,50 @@ void conversation_on_server_event(const char *type);
 void conversation_note_backend_tool(void);
 
 /**
- * @brief  Report that the WebRTC connection failed or dropped
+ * @brief  Data channel is open. The control task plays the ready chime.
  */
-void conversation_on_call_dropped(void);
+void conversation_on_call_ready(void);
+
+/**
+ * @brief  Peer failed while connecting, or the connect attempt failed
+ */
+void conversation_on_connect_failed(void);
+
+/**
+ * @brief  Peer disconnected after the call was ready
+ */
+void conversation_on_peer_disconnected(void);
+
+/**
+ * @brief  Data channel closed or disconnected during a call
+ */
+void conversation_on_data_channel_closed(void);
+
+/**
+ * @brief  response.done arrived with status cancelled
+ */
+void conversation_note_cancelled(void);
+
+/**
+ * @brief  Remember the latest Realtime error code. The message is not stored.
+ */
+void conversation_note_realtime_error(const char *code);
+
+/**
+ * @brief  8 lowercase hex chars for the open call, or "-" before the first one
+ */
+const char *conversation_call_id(void);
+
+/**
+ * @brief  Boot token and previous call id for the first signaling attempt.
+ *         Either pointer may be NULL.
+ */
+void conversation_boot_headers(const char **reason, const char **prev_call);
+
+/**
+ * @brief  First signaling start succeeded; later calls omit the boot headers
+ */
+void conversation_boot_consume(void);
 
 #ifdef __cplusplus
 }

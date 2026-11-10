@@ -40,6 +40,7 @@ describe('chef eval sandbox', () => {
           const proposed = await box.runtime.execute(session, 'proposeMealPlanChanges', { add: [{ recipeId: RECIPE }] });
           expect(proposed.ok).toBe(true);
           if (!proposed.ok) return;
+          box.runtime.noteAssistantReply(session, { status: 'completed', spoke: true, calledTools: false });
           box.runtime.noteUserTurn(session, 'yes');
           const applied = await box.runtime.execute(session, 'applyMealPlanChanges', {
             proposalId: proposed.data.proposalId,

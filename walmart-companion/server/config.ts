@@ -118,6 +118,11 @@ function readChef(
   if (!CHEF_VOICES.has(voice)) return { ok: false, message: 'CHEF_VOICE is not a supported realtime voice' };
   const eagerness = (env.CHEF_EAGERNESS ?? 'low').trim();
   if (!CHEF_EAGERNESS.has(eagerness)) return { ok: false, message: 'CHEF_EAGERNESS must be low, medium, high, or auto' };
+  const transcripts = (env.CHEF_LOG_TRANSCRIPTS ?? '').trim().toLowerCase();
+  let logTranscripts = false;
+  if (transcripts === '' || transcripts === '0' || transcripts === 'false' || transcripts === 'no') logTranscripts = false;
+  else if (transcripts === '1' || transcripts === 'true' || transcripts === 'yes') logTranscripts = true;
+  else return { ok: false, message: 'CHEF_LOG_TRANSCRIPTS must be true or false' };
   return {
     ok: true,
     chef: {
@@ -126,6 +131,7 @@ function readChef(
       model,
       voice,
       eagerness: eagerness as 'low' | 'medium' | 'high' | 'auto',
+      logTranscripts,
     },
   };
 }
