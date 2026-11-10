@@ -160,6 +160,10 @@ Day to day:
 .venv/bin/python -m unittest discover -s imports/worker/tests     # tests
 ```
 
+## CoreS3 voice prototype
+
+`hardware/cores3-voice/` is the OpenAI voice proof for the M5Stack CoreS3. It is separate from Mealie and the import worker. Setup and the credential steps are in that folder's README.
+
 ## Not in this setup
 
 Purchased cookbook PDFs are not imported. Walmart ordering, cloud hosting, and Google Drive sync are later work. See `CURSOR_SETUP.md` for that roadmap and `SETUP_STATUS.md` for what was verified on this machine.
