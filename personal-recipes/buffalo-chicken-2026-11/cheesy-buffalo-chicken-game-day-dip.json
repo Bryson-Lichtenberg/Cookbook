@@ -1,0 +1,352 @@
+{
+  "name": "Cheesy Buffalo Chicken Game-Day Dip (Personal Batch)",
+  "description": "Personal game-day dip faithfully based on the delicious saucy buffalo chicken batch cooked November 10, 2026; no tortillas. Whole cottage-cheese tub, cheddar bag and cream-cheese block used; 227 g bag/block quantities are ESTIMATES (assuming 8 oz packaging) and must be checked against the actual labels.",
+  "recipeServings": null,
+  "recipeYieldQuantity": null,
+  "recipeYield": null,
+  "prepTime": null,
+  "cookTime": null,
+  "performTime": null,
+  "totalTime": null,
+  "orgURL": "https://drive.google.com/file/d/1TR9k0dbZG6vjB0Fcs_kN1OVXdPDFqMvh/view",
+  "recipeCategory": [],
+  "tags": [
+    {
+      "name": "Meals"
+    }
+  ],
+  "tools": [
+    {
+      "name": "Slow Cooker"
+    }
+  ],
+  "recipeIngredient": [
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1180,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "boneless skinless chicken thigh"
+      },
+      "note": "Actual batch amount was approximate.",
+      "originalText": "Approx. 1180 g (2.6 lb) boneless skinless chicken thighs",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "salt"
+      },
+      "note": null,
+      "originalText": "1 tsp salt",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "garlic powder"
+      },
+      "note": null,
+      "originalText": "1 tsp garlic powder",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "onion powder"
+      },
+      "note": null,
+      "originalText": "1 tsp onion powder",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "paprika"
+      },
+      "note": null,
+      "originalText": "1 tsp paprika",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "chili powder"
+      },
+      "note": null,
+      "originalText": "1 tsp chili powder",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "pack"
+      },
+      "food": {
+        "name": "ranch seasoning"
+      },
+      "note": null,
+      "originalText": "1 packet ranch seasoning",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "dill"
+      },
+      "note": "Fresh; chopped.",
+      "originalText": "1 Tbsp fresh chopped dill",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 100,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "buffalo sauce"
+      },
+      "note": "Also ½ cup.",
+      "originalText": "100g (½ cup) buffalo sauce",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 680,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "2% cottage cheese"
+      },
+      "note": "Actual full tub, confirmed.",
+      "originalText": "680 g (one full tub) 2% cottage cheese",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 227,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "1/3-fat cream cheese"
+      },
+      "note": "Actual label weight not recorded. 227 g is an estimated standard 8 oz package; verify before treating as exact.",
+      "originalText": "One full block of 1/3-fat cream cheese (~227 g ASSUMED)",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 200,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "buffalo sauce"
+      },
+      "note": "Also ¾ cup.",
+      "originalText": "200g (¾ cup) buffalo sauce",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 227,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "2% cheddar"
+      },
+      "note": "Actual label weight not recorded. 227 g is an estimated standard 8 oz package; verify before treating as exact.",
+      "originalText": "One full bag shredded 2% cheddar (~227 g ASSUMED)",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 60,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "honey"
+      },
+      "note": "Also 3 tbsp.",
+      "originalText": "60g (3 Tbsp) honey",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 30,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "butter"
+      },
+      "note": "Also 2 tbsp.",
+      "originalText": "30g (2 Tbsp) butter",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": null,
+      "unit": null,
+      "food": {
+        "name": "chive"
+      },
+      "note": "Handful; chopped.",
+      "originalText": "Handful of chopped chives",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 2,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "cornstarch"
+      },
+      "note": "Directions only.",
+      "originalText": "2 Tbsp corn starch mixed with 2 Tbsp cold water",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 2,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "water"
+      },
+      "note": "Directions only; cold.",
+      "originalText": "2 Tbsp corn starch mixed with 2 Tbsp cold water",
+      "optional": false,
+      "substitutions": []
+    }
+  ],
+  "recipeInstructions": [
+    {
+      "title": null,
+      "text": "Put approximately 1180 g (2.6 lb) thawed boneless skinless chicken thighs in the slow cooker. Add 1 tsp each of salt, garlic powder, onion powder, paprika and chili powder, 1 packet ranch seasoning, 1 Tbsp chopped fresh dill and 100 g (1/2 cup) buffalo sauce. Toss to coat. Cover and cook on HIGH for about 2–3 hours or LOW for about 3–4 hours, until the chicken reaches 165°F and shreds easily.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "text": "Keep ALL of the cooking liquid in the slow cooker—do not drain. Use an electric hand mixer to shred and very thoroughly mix the chicken into the juices, creating the finer, integrated texture that worked in the first batch.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "text": "Blend one entire 680 g tub of 2% cottage cheese until smooth. Add it to the slow cooker with one whole bag of shredded 2% cheddar (estimated ~227 g/8 oz), one whole block of 1/3-fat cream cheese (estimated ~227 g/8 oz), 200 g (3/4 cup) buffalo sauce, 60 g (3 Tbsp) honey, 30 g (2 Tbsp) butter and a handful of chopped chives. Stir thoroughly until creamy. Verify the actual cheddar and cream-cheese package weights; the ~227 g estimates are not confirmed.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "text": "Mix 2 Tbsp cornstarch with 2 Tbsp cold water, stir the slurry into the dip and warm through until uniformly combined and thickened to preference. The first batch retained its cooking liquid and remained saucy—this is desirable for a dip. Do not add tortillas.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "text": "Serve warm with tortilla chips for dipping. If preparing ahead, divide into shallow containers and refrigerate within 2 hours; reheat portions thoroughly to 165°F before serving.",
+      "durationSeconds": null
+    }
+  ],
+  "nutrition": {
+    "calories": null,
+    "carbohydrateContent": null,
+    "cholesterolContent": null,
+    "fatContent": null,
+    "fiberContent": null,
+    "proteinContent": null,
+    "saturatedFatContent": null,
+    "sodiumContent": null,
+    "sugarContent": null,
+    "transFatContent": null,
+    "unsaturatedFatContent": null
+  },
+  "notes": [
+    {
+      "title": "Kitchen-tested outcome · 2026-11-10",
+      "text": "Delicious creamy/saucy buffalo chicken dip. User used ~2.6 lb chicken, full 680 g cottage-cheese tub, whole cheddar bag and reduced-fat cream-cheese block; retained all cooking liquid and thoroughly used an electric hand mixer to shred and blend the chicken. Cold mixture thickened but was too loose for burritos on reheating—ideal as dip with chips."
+    },
+    {
+      "title": "Package weight uncertainty",
+      "text": "The actual cheddar bag and cream cheese block weights were not recorded; 227 g each is an unverified 8 oz assumption. Correct these values if packages differ."
+    },
+    {
+      "title": "Nutrition",
+      "text": "Source nutrition and 14-burrito yield do not apply to this appetizer. Servings and nutrition intentionally omitted."
+    },
+    {
+      "title": "Source",
+      "text": "Personal variation derived from Stealth Health Slow Cooker (2026) p.52, not the separate cookbook recipes already titled Buffalo Chicken Dip. Use a unique Mealie recipe and importRecordId."
+    }
+  ],
+  "extras": {
+    "importRecordId": "personal-2026-11-10-cheesy-buffalo-chicken-game-day-dip",
+    "sourceBookId": "stealth-health-slow-cooker-2026",
+    "sourceBookTitle": "Stealth Health Slow Cooker Cookbook",
+    "sourceFileName": "Stealth_Health_Slow_Cooker_Cookbook_(2026_Update).pdf",
+    "sourcePdfPages": "52",
+    "sourcePrintedPages": "52",
+    "sourceSection": "Meals",
+    "nutritionBasis": "unknown",
+    "nutritionRawText": "N/A - personal variant; source macros not valid",
+    "personalVariantOf": "stealth-health-slow-cooker-2026-p052-frozen-cheesy-buffalo-chicken-burritos",
+    "personalVariation": "game-day-dip",
+    "personalVariationStatus": "tested",
+    "personalVariationDate": "2026-11-10"
+  },
+  "settings": {
+    "public": false,
+    "showNutrition": false
+  }
+}
