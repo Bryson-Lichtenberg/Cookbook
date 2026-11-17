@@ -1,0 +1,359 @@
+{
+  "name": "Frozen Cheesy Buffalo Chicken Burritos",
+  "description": "Personal, freezer-optimized revision of Stealth Health Slow Cooker (2026) p.52. Higher chicken-to-sauce ratio; cooking liquid reserved and added back only as needed. Not yet retested after reheating. Original source JSON in Drive is unchanged.",
+  "recipeServings": 14,
+  "recipeYieldQuantity": null,
+  "recipeYield": null,
+  "prepTime": null,
+  "cookTime": null,
+  "performTime": null,
+  "totalTime": null,
+  "orgURL": "https://drive.google.com/file/d/1TR9k0dbZG6vjB0Fcs_kN1OVXdPDFqMvh/view",
+  "recipeCategory": [],
+  "tags": [
+    {
+      "name": "Meals"
+    }
+  ],
+  "tools": [
+    {
+      "name": "Slow Cooker"
+    }
+  ],
+  "recipeIngredient": [
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1814,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "boneless skinless chicken thigh"
+      },
+      "note": "Personal first-test target: 4 lb rather than original 3 lb. Up to 5 lb was discussed but not tested.",
+      "originalText": "1814 g (4 lb) boneless skinless chicken thighs",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "salt"
+      },
+      "note": null,
+      "originalText": "1 tsp salt",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "garlic powder"
+      },
+      "note": null,
+      "originalText": "1 tsp garlic powder",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "onion powder"
+      },
+      "note": null,
+      "originalText": "1 tsp onion powder",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "paprika"
+      },
+      "note": null,
+      "originalText": "1 tsp paprika",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "chili powder"
+      },
+      "note": null,
+      "originalText": "1 tsp chili powder",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "pack"
+      },
+      "food": {
+        "name": "ranch seasoning"
+      },
+      "note": null,
+      "originalText": "1 packet ranch seasoning",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "dill"
+      },
+      "note": "Fresh; chopped.",
+      "originalText": "1 Tbsp fresh chopped dill",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Chicken",
+      "quantity": 100,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "buffalo sauce"
+      },
+      "note": "Also ½ cup.",
+      "originalText": "100g (½ cup) buffalo sauce",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 750,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "2% cottage cheese"
+      },
+      "note": "Also 3¼ cups; blend.",
+      "originalText": "750g (3 ¼ cups) 2% cottage cheese",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 200,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "1/3-fat cream cheese"
+      },
+      "note": "Also ¾ cup.",
+      "originalText": "200g (¾ cup) 1/3-fat cream cheese",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 200,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "buffalo sauce"
+      },
+      "note": "Also ¾ cup.",
+      "originalText": "200g (¾ cup) buffalo sauce",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 200,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "2% cheddar"
+      },
+      "note": "Also 1¾ cups; shred.",
+      "originalText": "200g (1 ¾ cups) 2% cheddar cheese",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 60,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "honey"
+      },
+      "note": "Also 3 tbsp.",
+      "originalText": "60g (3 Tbsp) honey",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 30,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "butter"
+      },
+      "note": "Also 2 tbsp.",
+      "originalText": "30g (2 Tbsp) butter",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": null,
+      "unit": null,
+      "food": {
+        "name": "chive"
+      },
+      "note": "Handful; chopped.",
+      "originalText": "Handful of chopped chives",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 2,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "cornstarch"
+      },
+      "note": "Directions only.",
+      "originalText": "2 Tbsp corn starch mixed with 2 Tbsp cold water",
+      "optional": true,
+      "substitutions": []
+    },
+    {
+      "title": "Buffalo Cheese Sauce",
+      "quantity": 2,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "water"
+      },
+      "note": "Directions only; cold.",
+      "originalText": "2 Tbsp corn starch mixed with 2 Tbsp cold water",
+      "optional": true,
+      "substitutions": []
+    },
+    {
+      "title": "Burrito Tortillas",
+      "quantity": 14,
+      "unit": null,
+      "food": {
+        "name": "flour tortilla"
+      },
+      "note": "Large burrito size.",
+      "originalText": "14 large tortillas",
+      "optional": false,
+      "substitutions": []
+    }
+  ],
+  "recipeInstructions": [
+    {
+      "title": null,
+      "text": "Put 1814 g (4 lb) thawed boneless skinless chicken thighs in the slow cooker. Season with 1 tsp each of salt, garlic powder, onion powder, paprika, and chili powder; add 1 packet ranch seasoning and 1 Tbsp chopped fresh dill. Pour in 100 g (1/2 cup) buffalo sauce and mix to coat. Cover and cook approximately 3–4 hours on HIGH or 4–6 hours on LOW, until chicken reaches at least 165°F and is tender enough to shred. Check tenderness, not just time.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "text": "Remove cooked chicken to a bowl. Pour most cooking liquid into a heat-safe container and reserve it; do not discard. Shred chicken coarsely with two forks, or only a few brief pulses of an electric hand mixer, avoiding a very fine texture. Return chicken to slow cooker with only a little reserved liquid.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "text": "Blend 750 g (3 1/4 cups) 2% cottage cheese until smooth. Add it to the chicken with 200 g 1/3-fat cream cheese, 200 g (1 3/4 cups) shredded 2% cheddar, another 200 g (3/4 cup) buffalo sauce, 60 g (3 Tbsp) honey, 30 g (2 Tbsp) butter, and a handful of chopped chives. Warm gently on LOW and stir until cheeses melt and mixture is creamy. Add reserved cooking liquid sparingly only if needed.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "text": "Evaluate the texture while HOT, because cold filling thickens and may become loose again during reheating. If still runny, mix 2 Tbsp cornstarch with 2 Tbsp cold water, stir into the hot filling, and maintain a gentle simmer for 1–2 minutes to activate the starch; if the slow cooker cannot simmer gently, thicken a portion of sauce in a saucepan and recombine. Do not automatically add slurry to an already-thick filling. Avoid vigorous boiling of the cheese sauce.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "text": "Transfer filling into shallow containers and refrigerate promptly, 45–60 minutes or until thickened enough to portion. Test a small reheated spoonful before wrapping to judge whether it remains burrito-thick. Fill up to 14 large flour tortillas, using only as much filling as each can hold tightly; extra filling can be frozen separately. Wrap and freeze promptly in airtight, freezer-safe packaging. Reheat thoroughly to 165°F.",
+      "durationSeconds": null
+    }
+  ],
+  "nutrition": {
+    "calories": null,
+    "carbohydrateContent": null,
+    "cholesterolContent": null,
+    "fatContent": null,
+    "fiberContent": null,
+    "proteinContent": null,
+    "saturatedFatContent": null,
+    "sodiumContent": null,
+    "sugarContent": null,
+    "transFatContent": null,
+    "unsaturatedFatContent": null
+  },
+  "notes": [
+    {
+      "title": "Personal test status",
+      "text": "Proposed improvement, not yet validated: 4 lb chicken (4–5 lb originally considered), remove and reserve slow-cooker liquid, coarser shredding, thicken only as needed, assess hot/reheated texture before wrapping. Original published version used 1360 g (3 lb) chicken and retained liquid."
+    },
+    {
+      "title": "Nutrition",
+      "text": "Published 450 kcal / 37 g protein per burrito no longer applies to this adaptation. Nutrition is intentionally hidden until recalculated."
+    },
+    {
+      "title": "Source preservation",
+      "text": "This personal version is intended to UPDATE the existing Mealie record afbdf1ac-b91b-453c-bee4-466c46334bf0 after backup and readback. The original 2026 cookbook source and Drive import artifact must remain unchanged."
+    }
+  ],
+  "extras": {
+    "importRecordId": "stealth-health-slow-cooker-2026-p052-frozen-cheesy-buffalo-chicken-burritos",
+    "sourceBookId": "stealth-health-slow-cooker-2026",
+    "sourceBookTitle": "Stealth Health Slow Cooker Cookbook",
+    "sourceFileName": "Stealth_Health_Slow_Cooker_Cookbook_(2026_Update).pdf",
+    "sourcePdfPages": "52",
+    "sourcePrintedPages": "52",
+    "sourceSection": "Meals",
+    "nutritionBasis": "per serving",
+    "nutritionRawText": "Per Serving: makes 14 / 450 Calories 37g Protein 40G Carbs 16G Fat",
+    "personalVariation": "freezer-optimized",
+    "personalVariationStatus": "untested",
+    "personalVariationDate": "2026-11-17"
+  },
+  "settings": {
+    "public": false,
+    "showNutrition": false
+  }
+}
