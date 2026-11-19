@@ -1,0 +1,412 @@
+{
+  "name": "Mexican Chicken Corn Salad (AmateurProChef)",
+  "description": "High-protein meal-prep chicken with charred corn, red onion, cotija, jalapeños and a yogurt-Tajín dressing. Personal-use Mealie import based on the creator's openly posted Instagram caption; ingredient quantities are source-reported and directions rewritten with measurements in each step.",
+  "recipeServings": 4,
+  "recipeYieldQuantity": null,
+  "recipeYield": null,
+  "prepTime": "PT30M",
+  "cookTime": "PT20M",
+  "performTime": null,
+  "totalTime": null,
+  "orgURL": "https://www.instagram.com/reel/DZYEdMkMqlE/",
+  "recipeCategory": [],
+  "tags": [
+    {
+      "name": "AmateurProChef"
+    },
+    {
+      "name": "High Protein"
+    },
+    {
+      "name": "Meal Prep"
+    },
+    {
+      "name": "Chicken"
+    }
+  ],
+  "tools": [
+    {
+      "name": "Skillet"
+    }
+  ],
+  "recipeIngredient": [
+    {
+      "title": "Chicken",
+      "quantity": 800,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "chicken breast"
+      },
+      "note": "Raw, diced",
+      "originalText": "800 g chicken breast",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Chicken",
+      "quantity": 2,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "lime juice"
+      },
+      "note": null,
+      "originalText": "2 tbsp lime juice",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "avocado oil"
+      },
+      "note": null,
+      "originalText": "1 tbsp avocado oil",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Chicken",
+      "quantity": 2,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "chili powder"
+      },
+      "note": null,
+      "originalText": "2 tsp chili powder",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Chicken",
+      "quantity": 1.5,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "ground cumin"
+      },
+      "note": null,
+      "originalText": "1.5 tsp cumin",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "garlic powder"
+      },
+      "note": null,
+      "originalText": "1 tsp garlic powder",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "paprika"
+      },
+      "note": null,
+      "originalText": "1 tsp paprika",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Chicken",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "salt"
+      },
+      "note": null,
+      "originalText": "1 tsp salt",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Chicken",
+      "quantity": 0.5,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "black pepper"
+      },
+      "note": null,
+      "originalText": "0.5 tsp black pepper",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Vegetables",
+      "quantity": 50,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "cotija cheese"
+      },
+      "note": "Crumbled",
+      "originalText": "50 g cotija cheese",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Vegetables",
+      "quantity": 1,
+      "unit": null,
+      "food": {
+        "name": "red onion"
+      },
+      "note": "Large; finely diced",
+      "originalText": "1 large red onion",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Vegetables",
+      "quantity": 1,
+      "unit": null,
+      "food": {
+        "name": "red bell pepper"
+      },
+      "note": "Large; finely diced",
+      "originalText": "1 large red bell pepper",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Vegetables",
+      "quantity": null,
+      "unit": null,
+      "food": {
+        "name": "cilantro"
+      },
+      "note": "1 handful, chopped; amount not precise",
+      "originalText": "1 handful cilantro",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Vegetables",
+      "quantity": 3,
+      "unit": null,
+      "food": {
+        "name": "jalapeno"
+      },
+      "note": "Finely diced",
+      "originalText": "3 jalapeños",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Vegetables",
+      "quantity": 2,
+      "unit": {
+        "name": "cup"
+      },
+      "food": {
+        "name": "canned corn"
+      },
+      "note": "Drained well and charred",
+      "originalText": "2 cups canned corn, drained and charred",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Sauce",
+      "quantity": 1,
+      "unit": {
+        "name": "cup"
+      },
+      "food": {
+        "name": "nonfat Greek yogurt"
+      },
+      "note": "Plain 0% Greek yogurt",
+      "originalText": "1 cup plain 0% Greek yogurt",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Sauce",
+      "quantity": 0.5,
+      "unit": null,
+      "food": {
+        "name": "lime"
+      },
+      "note": "Juice of 1/2 lime for dressing",
+      "originalText": "Juice of 1/2 lime",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Sauce",
+      "quantity": 1,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "hot sauce"
+      },
+      "note": null,
+      "originalText": "1 tbsp hot sauce",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Sauce",
+      "quantity": 1,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "Tajin seasoning"
+      },
+      "note": "Tajín chili-lime seasoning",
+      "originalText": "1 tbsp Tajín",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Sauce",
+      "quantity": 0.5,
+      "unit": {
+        "name": "cup"
+      },
+      "food": {
+        "name": "water"
+      },
+      "note": "Can add gradually to desired sauce consistency rather than all at once",
+      "originalText": "1/2 cup water",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Sauce",
+      "quantity": null,
+      "unit": null,
+      "food": {
+        "name": "salt"
+      },
+      "note": "To taste",
+      "originalText": "Salt, to taste",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Sauce",
+      "quantity": null,
+      "unit": null,
+      "food": {
+        "name": "black pepper"
+      },
+      "note": "To taste",
+      "originalText": "Black pepper, to taste",
+      "optional": false,
+      "substitutions": []
+    }
+  ],
+  "recipeInstructions": [
+    {
+      "title": null,
+      "summary": null,
+      "text": "Marinate the chicken: dice 800 g raw chicken breast into bite-size cubes. Mix with 2 tbsp lime juice, 1 tbsp avocado oil, 2 tsp chili powder, 1.5 tsp ground cumin, 1 tsp garlic powder, 1 tsp paprika, 1 tsp salt, and 0.5 tsp black pepper. Cover and marinate for 15–30 minutes in the refrigerator.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Cook the chicken: place a skillet over medium-high heat, add the marinated chicken, and sauté about 8–10 minutes, stirring occasionally. Check the thickest pieces reach 165°F (74°C); actual timing depends on thickness. Remove cooked chicken from the pan.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Char the corn: thoroughly drain and pat dry 2 cups of canned corn. Spread in one layer in the hot skillet. Let the corn sit for 2–3 minutes undisturbed, stir, then cook another 2–3 minutes until browned in spots.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Prepare the dressing: whisk together 1 cup plain 0% Greek yogurt, juice of 1/2 lime, 1 tbsp hot sauce and 1 tbsp Tajín. Add up to 1/2 cup water gradually until the dressing reaches the desired thickness; season with salt and black pepper to taste.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Assemble the corn salad: toss the 2 cups charred corn with 1 large finely diced red onion, 1 large diced red bell pepper, 1 handful chopped cilantro, 3 diced jalapeños and 50 g crumbled cotija. Pour on the dressing and mix until coated.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Divide the 800 g cooked chicken batch and the dressed corn salad evenly into 4 meal-prep portions. Refrigerate promptly at or below 40°F (4°C). Eat refrigerated leftovers within 3–4 days.",
+      "durationSeconds": null
+    }
+  ],
+  "nutrition": {
+    "calories": "475",
+    "carbohydrateContent": "30",
+    "cholesterolContent": null,
+    "fatContent": "18",
+    "fiberContent": null,
+    "proteinContent": "58",
+    "saturatedFatContent": null,
+    "sodiumContent": null,
+    "sugarContent": null,
+    "transFatContent": null,
+    "unsaturatedFatContent": null
+  },
+  "notes": [
+    {
+      "title": "Source & attribution",
+      "text": "Vimarsh Patel / @amateurprochef, 'Meals for Weight-loss: Ep 6 — Mexican Chicken Corn Salad', Instagram. Source URL: https://www.instagram.com/reel/DZYEdMkMqlE/. Structured from the user-provided caption; cooking directions lightly adapted for practical clarity."
+    },
+    {
+      "title": "Nutrition review",
+      "text": "Creator claims 475 kcal, 58g protein, 30g carbs and 18g fat PER SERVING (4 servings). The macros mathematically imply ~514 kcal (4×58 + 4×30 + 9×18), not 475. Preserve creator figures as provenance but hide nutrition pending ingredient-based verification."
+    },
+    {
+      "title": "Dressing consistency",
+      "text": "Creator lists 1/2 cup water; start with less and add as needed. This is a practical optional technique, not a confirmed modification tested by the creator."
+    },
+    {
+      "title": "Catalog QA",
+      "text": "Validate canonical Mealie names, particularly cotija cheese, Tajín, canned corn and lime juice before importing. Source does not quantify 'handful' cilantro or dressing salt/pepper."
+    }
+  ],
+  "extras": {
+    "importRecordId": "amateurprochef-2026-mexican-chicken-corn-salad-ep06",
+    "sourceBookId": "amateurprochef-social-2026",
+    "sourceBookTitle": "AmateurProChef — Meals for Weight-loss (Public Instagram Recipes)",
+    "sourceSection": "Episode 6: Mexican Chicken Corn Salad",
+    "nutritionBasis": "per serving",
+    "nutritionRawText": "Per serving (claimed): 475 Calories; 58 g protein, 30 g carbs, 18 g fat. These macro grams imply 514 kcal.",
+    "sourceURL": "https://www.instagram.com/reel/DZYEdMkMqlE/",
+    "sourceCreator": "Vimarsh Patel (@amateurprochef)",
+    "sourceType": "public-social-caption"
+  },
+  "settings": {
+    "public": false,
+    "showNutrition": false
+  }
+}
