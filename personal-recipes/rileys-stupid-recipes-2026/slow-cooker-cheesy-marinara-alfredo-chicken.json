@@ -1,0 +1,244 @@
+{
+  "name": "Slow Cooker Cheesy Marinara Alfredo Chicken (Riley's Stupid Recipes)",
+  "description": "Large-batch slow-cooker chicken in marinara and Alfredo sauces with ranch, Italian seasoning, cherry peppers and mozzarella. Structured from the creator's public Instagram recipe shown in a user-provided screenshot. Serving count and nutrition were not provided.",
+  "recipeServings": null,
+  "recipeYieldQuantity": null,
+  "recipeYield": null,
+  "prepTime": null,
+  "cookTime": null,
+  "performTime": null,
+  "totalTime": null,
+  "orgURL": "https://www.instagram.com/reels/DfijJ3HO7tl/",
+  "recipeCategory": [],
+  "tags": [
+    {
+      "name": "Riley's Stupid Recipes"
+    },
+    {
+      "name": "Slow Cooker"
+    },
+    {
+      "name": "Chicken"
+    }
+  ],
+  "tools": [
+    {
+      "name": "Slow Cooker"
+    }
+  ],
+  "recipeIngredient": [
+    {
+      "title": "Chicken",
+      "quantity": 1814,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "chicken breast"
+      },
+      "note": "Boneless, skinless; tenderloins also mentioned; approximately 4 lb",
+      "originalText": "4 lb boneless skinless chicken breast (tenderloins)",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Sauce",
+      "quantity": 20,
+      "unit": {
+        "name": "ounce"
+      },
+      "food": {
+        "name": "marinara sauce"
+      },
+      "note": "As listed; confirm jar net-weight vs fluid-ounce convention before package optimization",
+      "originalText": "20 oz marinara",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Sauce",
+      "quantity": 16,
+      "unit": {
+        "name": "ounce"
+      },
+      "food": {
+        "name": "alfredo sauce"
+      },
+      "note": "As listed; confirm jar net-weight vs fluid-ounce convention before package optimization",
+      "originalText": "16 oz Alfredo",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Finishing",
+      "quantity": 227,
+      "unit": {
+        "name": "gram"
+      },
+      "food": {
+        "name": "mozzarella cheese"
+      },
+      "note": "Freshly shredded; about 8 oz by weight; source mentions topping at end",
+      "originalText": "8 oz freshly shredded mozzarella",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Sauce",
+      "quantity": 1,
+      "unit": null,
+      "food": {
+        "name": "yellow onion"
+      },
+      "note": "Diced",
+      "originalText": "1 diced yellow onion",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Sauce",
+      "quantity": 0.25,
+      "unit": {
+        "name": "cup"
+      },
+      "food": {
+        "name": "cherry pepper"
+      },
+      "note": "Diced; fresh versus jarred/pickled not specified",
+      "originalText": "1/4 cup diced cherry pepper",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Seasoning",
+      "quantity": 1,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "ranch seasoning"
+      },
+      "note": "Powder",
+      "originalText": "1 tbsp ranch powder",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Seasoning",
+      "quantity": 1,
+      "unit": {
+        "name": "tablespoon"
+      },
+      "food": {
+        "name": "Italian seasoning"
+      },
+      "note": "One tbsp listed total; finishing instruction also mentions Italian seasoning but not a separate quantity",
+      "originalText": "1 tbsp Italian seasoning",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Seasoning",
+      "quantity": 1,
+      "unit": {
+        "name": "teaspoon"
+      },
+      "food": {
+        "name": "garlic powder"
+      },
+      "note": null,
+      "originalText": "1 tsp garlic powder",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Seasoning",
+      "quantity": null,
+      "unit": null,
+      "food": {
+        "name": "salt"
+      },
+      "note": "To taste",
+      "originalText": "Salt to taste",
+      "optional": false,
+      "substitutions": []
+    },
+    {
+      "title": "Seasoning",
+      "quantity": null,
+      "unit": null,
+      "food": {
+        "name": "black pepper"
+      },
+      "note": "To taste",
+      "originalText": "Pepper to taste",
+      "optional": false,
+      "substitutions": []
+    }
+  ],
+  "recipeInstructions": [
+    {
+      "title": null,
+      "summary": null,
+      "text": "Put 4 lb (approximately 1,814 g) thawed boneless, skinless chicken breasts or tenderloins in the slow cooker. Add 20 oz marinara sauce, 16 oz Alfredo sauce, 1 diced yellow onion, 1/4 cup diced cherry peppers, 1 tbsp ranch seasoning powder, 1 tbsp Italian seasoning, and 1 tsp garlic powder. Season with salt and black pepper to taste. Mix to coat the chicken. Reserve the 8 oz shredded mozzarella for the finishing step; the source says both 'add everything' and later 'top with cheese', so this ordering is an interpretation.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Cover and cook on HIGH for approximately 5 hours or LOW for approximately 8 hours, following the creator's directions. Check that the thickest pieces of chicken reach at least 165°F; actual cooking time varies with the slow cooker and chicken thickness. Avoid extending cooking once tender to prevent dry breast meat.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Shred the cooked chicken into the sauce using two forks. Top with 8 oz (about 227 g) freshly shredded mozzarella and cover just until melted. The source also mentions topping with Italian seasoning here but specifies only 1 tbsp overall; for this version, the measured 1 tbsp was added before cooking, and any finishing sprinkle should be considered extra to taste, not a second measured tablespoon.",
+      "durationSeconds": null
+    },
+    {
+      "title": null,
+      "summary": null,
+      "text": "Serve the cheesy chicken and sauce on its own, over cooked rice or potatoes, or with garlic bread. Rice, potatoes and bread are serving suggestions and are not included in the ingredient list because no quantities are provided.",
+      "durationSeconds": null
+    }
+  ],
+  "nutrition": null,
+  "notes": [
+    {
+      "title": "Source & attribution",
+      "text": "Original public reel from @rileysstupidrecipes: https://www.instagram.com/reels/DfijJ3HO7tl/. Recipe source was readable on screen in user-provided screenshot captured November 18, 2026. Recipe title is descriptive, not verified as the creator's exact title."
+    },
+    {
+      "title": "Step ambiguity: when to add mozzarella",
+      "text": "Source on-screen directions say 'Add everything into the crock pot, mix well' and later 'Shred the chicken, top with cheese and Italian seasoning'. To avoid contradicting these instructions, this staged interpretation reserves mozzarella until the finishing step. The listed 1 tbsp Italian seasoning is applied initially, with a finishing sprinkle optional and unmeasured. Verify against the full video before claiming creator's exact timing."
+    },
+    {
+      "title": "Yield & nutrition",
+      "text": "The creator did not provide servings or macros in the visible source. Leave recipeServings null and nutrition hidden. Do not invent portion count."
+    },
+    {
+      "title": "Ingredient identity review",
+      "text": "Confirm 'cherry pepper' form and canonical catalog matches for ranch seasoning powder, Alfredo sauce and mozzarella. Sauce jar oz units are unverified as weight versus fluid ounces. No starch or pasta included in original ingredients. Mealie catalog and package mapping should be validated by Cursor before import."
+    },
+    {
+      "title": "Food safety & servings",
+      "text": "Use thawed chicken in slow cooker and ensure chicken reaches 165°F. Refrigerate promptly and use refrigerated cooked-chicken leftovers within 3–4 days; freeze remaining portions. Rice/potatoes/garlic bread are optional suggestions with no quantities listed."
+    }
+  ],
+  "extras": {
+    "importRecordId": "rileys-stupid-recipes-2026-slow-cooker-marinara-alfredo-chicken",
+    "sourceBookId": "rileys-stupid-recipes-social-2026",
+    "sourceBookTitle": "Riley's Stupid Recipes — Public Social Recipes",
+    "sourceSection": "Slow Cooker Chicken",
+    "nutritionBasis": "unknown",
+    "nutritionRawText": "No nutrition stated in user-provided on-screen recipe.",
+    "sourceURL": "https://www.instagram.com/reels/DfijJ3HO7tl/",
+    "sourceCreator": "@rileysstupidrecipes",
+    "sourceType": "public-instagram-reel",
+    "sourceCapturedDate": "2026-11-18"
+  },
+  "settings": {
+    "public": false,
+    "showNutrition": false
+  }
+}
