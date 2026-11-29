@@ -106,9 +106,12 @@ def search(recipes, inverted, catalog, pantry, *, possible=(), method=None,
     return results[:limit]
 
 
-def load_detail(path, recipe, catalog, *, broad=None):
+def load_detail(path, recipe, catalog, *, broad=None, drive_location=None):
     """Read a selected, user-authorized Mealie or import JSON file."""
-    detail = json.loads(Path(path).read_text())
+    data = Path(path).read_bytes()
+    if drive_location and hashlib.sha256(data).hexdigest() != drive_location["sha256"]:
+        raise ValueError("Verified Drive recipe checksum does not match")
+    detail = json.loads(data)
     if recipe.get("collection") in {"family", "own"}:
         from family import validate
 
@@ -125,9 +128,14 @@ def load_detail(path, recipe, catalog, *, broad=None):
         recipe.get("record") and extras.get("importRecordId") != recipe["record"]
     ) or extras.get("personalVariation") != recipe.get("variation"):
         raise ValueError("Recipe identity or revision does not match the index")
-    if recipe.get("revision") and extras.get("personalVariationDate") != recipe["revision"]:
+    if drive_location:
+        if detail.get("id") != recipe["id"] or extras.get("personalVariationDate") != drive_location["revision"]:
+            raise ValueError("Recipe identity or revision does not match the Drive manifest")
+    elif recipe.get("revision") and extras.get("personalVariationDate") != recipe["revision"]:
         raise ValueError("Personal revision date does not match the index")
-    if detail.get("recipeServings") != recipe["servings"]:
+    if detail.get("recipeServings") == 0:
+        detail["recipeServings"] = None
+    if not drive_location and detail.get("recipeServings") != recipe["servings"]:
         raise ValueError("Recipe serving count does not match the index")
     if not detail.get("recipeIngredient") or not detail.get("recipeInstructions"):
         raise ValueError("Recipe file is incomplete")

@@ -1,8 +1,11 @@
 import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from library_sync import MANIFEST, encoded, prepare, reconcile, sha
 from family import digest
+from planning import load_detail
 
 ID = "afbdf1ac-b91b-453c-bee4-466c46334bf0"
 
@@ -75,6 +78,22 @@ class LibrarySyncTest(unittest.TestCase):
         report, manifest = reconcile(drive, {ID: encoded(self.detail)}, "v1")
         self.assertEqual(report["duplicates"], [ID + ".json"])
         self.assertIsNone(manifest)
+
+    def test_current_detail_normalizes_mealie_unknown_servings(self):
+        self.detail.update(recipeServings=0)
+        self.row.update(servings=None)
+        self.detail["recipeIngredient"][0]["food"].update(name="fixture food")
+        payload = encoded(self.detail)
+        with TemporaryDirectory() as directory:
+            path = Path(directory, ID + ".json")
+            path.write_bytes(payload)
+            catalog = {"canonical-fixture": {"name": "fixture food", "aliases": []}}
+            location = {"sha256": sha(payload), "revision": "2026-11-17"}
+            loaded = load_detail(path, self.row, catalog, drive_location=location)
+            self.assertIsNone(loaded["recipeServings"])
+            self.assertEqual(loaded["recipeIngredient"][0]["food_id"], "canonical-fixture")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                load_detail(path, self.row, catalog, drive_location={**location, "sha256": "wrong"})
 
     def test_family_exact_revision(self):
         document = {"submission_id": ID, "recipeIngredient": [{"quantity": 2}],
