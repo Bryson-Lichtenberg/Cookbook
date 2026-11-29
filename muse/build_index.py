@@ -45,7 +45,36 @@ def positive(value):
     return int(amount) if amount == int(amount) else float(amount)
 
 
-def build(export):
+def family_context(export, index):
+    from family import source_key
+
+    curated = [row for row in index["recipes-compact.jsonl"] if not row.get("collection")]
+    allowed = {row["id"] for row in curated}
+    catalog = dict(index["foods.json"])
+    for food in export["foods"]:
+        catalog.setdefault(food["id"], {
+            "name": food["name"],
+            "aliases": sorted({alias["name"] for alias in food.get("aliases", [])
+                               if alias.get("name") and normalize(alias["name"]) not in REVIEW_ALIASES}),
+            "staple": normalize(food["name"]) in STAPLES,
+        })
+    records = {}
+    for row in export["recipes"]:
+        if row["id"] in allowed:
+            try:
+                key = source_key(row.get("orgURL"))
+            except ValueError:
+                key = None
+            records[row["id"]] = ((row.get("extras") or {}).get("importRecordId"), key)
+    # A collection PDF or publisher landing page can be shared by many distinct
+    # recipes. A non-unique locator is insufficient evidence of a duplicate.
+    frequencies = Counter(key for _, key in records.values())
+    records = {recipe_id: (stable, key if frequencies[key] == 1 else None)
+               for recipe_id, (stable, key) in records.items()}
+    return curated, catalog, index["discovery-terms.json"], records
+
+
+def build(export, submissions=None, approvals=None):
     recipes, food_index, categories = [], defaultdict(list), defaultdict(list)
     locations, review = {}, defaultdict(list)
     ids = set()
@@ -111,6 +140,30 @@ def build(export):
     review["ambiguous_names"] = {name: sorted(ids) for name, ids in names.items() if len(ids) > 1}
     discovery = {term: sorted({food_id for name in variants for food_id in names[name]})
                  for term, variants in DISCOVERY.items()}
+    if approvals:
+        from family import approval_rows
+
+        curated, full_catalog, broad, source_records = family_context(export, {
+            "recipes-compact.jsonl": recipes, "foods.json": catalog,
+            "discovery-terms.json": discovery,
+        })
+        accepted, _ = approval_rows(submissions or {}, approvals, full_catalog, broad,
+                                    curated, source_records)
+        for row in accepted:
+            recipe_id = row["id"]
+            recipes.append(row)
+            for food_id in row["foods"]:
+                food_index[food_id].append(recipe_id)
+                if food_id not in catalog:
+                    # New public food labels go through canonical names and the
+                    # metadata review, without publishing formerly private aliases.
+                    catalog[food_id] = {**full_catalog[food_id], "aliases": []}
+            for category in row["categories"]:
+                categories[category].append(recipe_id)
+            locations[recipe_id] = {"access": "authorized_copy"}
+        recipes.sort(key=lambda row: row["id"])
+        for postings in (*food_index.values(), *categories.values()):
+            postings.sort()
     files = {
         "recipes-compact.jsonl": "".join(packed(row) + "\n" for row in recipes),
         "ingredient-index.json": packed(food_index) + "\n",
@@ -133,10 +186,26 @@ def main():
     parser.add_argument("private_export", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--private-review", type=Path)
+    parser.add_argument("--family-submissions", type=Path)
+    parser.add_argument("--family-approvals", type=Path)
     args = parser.parse_args()
+    if bool(args.family_submissions) != bool(args.family_approvals):
+        parser.error("Supply both the private family submission directory and approval manifest")
+    submissions, approvals = None, None
+    previous = args.output / "recipes-compact.jsonl"
+    if not args.family_submissions and previous.exists() and any(
+        json.loads(line).get("collection") == "family"
+        for line in previous.read_text(encoding="utf-8").splitlines()
+    ):
+        parser.error("Existing output includes family recipes; supply the private approval manifest")
+    if args.family_submissions:
+        from family import load_submissions, read_json
+
+        approvals = read_json(args.family_approvals)
+        submissions = load_submissions(args.family_submissions, approvals)
     if args.private_review and args.output.resolve() in args.private_review.resolve().parents:
         parser.error("Keep the private review outside the index directory")
-    files, review = build(json.loads(args.private_export.read_text()))
+    files, review = build(json.loads(args.private_export.read_text()), submissions, approvals)
     args.output.mkdir(parents=True, exist_ok=True)
     # Write the manifest last. Readers verify the hashes and retry on mismatch.
     for name, body in files.items():

@@ -40,8 +40,17 @@ def resolve_food(term, catalog):
 
 
 def search(recipes, inverted, catalog, pantry, *, possible=(), method=None,
-           category=None, min_protein=None, max_calories=None, require_all=False, limit=10):
+           category=None, min_protein=None, max_calories=None, require_all=False, limit=10,
+           collection="all", own=(), meal_prep=None, freezer=None, include_estimates=False):
     """Search canonical IDs. Possible matches aid discovery but remain unconfirmed."""
+    if collection not in {"all", "curated", "family", "own"}:
+        raise ValueError("Unknown recipe collection")
+    if collection in {"all", "own"}:
+        # Private rows stay in memory and only enter through an authorized caller.
+        public_ids = {row["id"] for row in recipes} if collection == "all" else set()
+        own = [{**row, "collection": "own"} for row in own if row["id"] not in public_ids]
+    else:
+        own = []
     confirmed = set(pantry)
     groups = (possible.values() if isinstance(possible, dict)
               else ([food] for food in possible))
@@ -53,8 +62,13 @@ def search(recipes, inverted, catalog, pantry, *, possible=(), method=None,
     wanted_method = normalize(method) if method else None
     wanted_category = normalize(category) if category else None
     results = []
-    for row in recipes:
-        if requested and row["id"] not in candidates:
+    for row in [*recipes, *own]:
+        kind = row.get("collection", "curated")
+        if collection != "all" and collection != kind:
+            continue
+        if requested and row["id"] not in candidates and (
+            kind != "own" or not requested.intersection(row["foods"])
+        ):
             continue
         ids = set(row["foods"])
         exact = ids & confirmed
@@ -62,7 +76,17 @@ def search(recipes, inverted, catalog, pantry, *, possible=(), method=None,
         uncertain = sorted({food for match in possible_matches for food in match})
         if require_all and (exact != confirmed or len(possible_matches) != len(groups)):
             continue
-        if wanted_method and wanted_method not in map(normalize, row["methods"]):
+        methods = row["methods"] + (row.get("possible_methods", []) if include_estimates else [])
+        if wanted_method and wanted_method not in map(normalize, methods):
+            continue
+        attributes = row.get("attributes", {})
+        if any(
+            desired is not None and (
+                attributes.get(field, {}).get("value") is not desired
+                or (attributes[field]["basis"] == "estimated" and not include_estimates)
+            )
+            for field, desired in (("meal_prep", meal_prep), ("freezer", freezer))
+        ):
             continue
         if wanted_category and wanted_category not in map(normalize, row["categories"]):
             continue
@@ -71,7 +95,7 @@ def search(recipes, inverted, catalog, pantry, *, possible=(), method=None,
         if max_calories is not None and (row["calories"] is None or row["calories"] > max_calories):
             continue
         missing = sorted(food for food in ids - confirmed
-                         if not catalog[food]["staple"])
+                         if not catalog.get(food, {}).get("staple", False))
         results.append({"recipe": row, "matched": sorted(exact),
                         "possible": uncertain, "possible_term_count": len(possible_matches),
                         "missing_nonstaples": missing})
@@ -82,9 +106,20 @@ def search(recipes, inverted, catalog, pantry, *, possible=(), method=None,
     return results[:limit]
 
 
-def load_detail(path, recipe, catalog):
+def load_detail(path, recipe, catalog, *, broad=None):
     """Read a selected, user-authorized Mealie or import JSON file."""
     detail = json.loads(Path(path).read_text())
+    if recipe.get("collection") in {"family", "own"}:
+        from family import validate
+
+        if detail.get("submission_id") != recipe["id"]:
+            raise ValueError("Family submission identity does not match")
+        result = validate(detail, catalog, broad or {})
+        if "detail" not in result or (recipe["collection"] == "family" and (
+            result["state"] != "validated" or result["row"] != recipe
+        )):
+            raise ValueError(f"Invalid family submission or public metadata mismatch: {result['errors']}")
+        return result["detail"]
     extras = detail.get("extras") or {}
     if (detail.get("id") and detail["id"] != recipe["id"]) or (
         recipe.get("record") and extras.get("importRecordId") != recipe["record"]

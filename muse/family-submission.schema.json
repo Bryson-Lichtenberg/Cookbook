@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cookbook family submission v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "submission_id", "name", "contributor", "submitted_on", "source", "rights", "status", "recipeServings", "prep_minutes", "cook_minutes", "recipeIngredient", "recipeInstructions", "meal_type", "methods", "meal_prep", "freezer", "nutrition", "duplicate_refs"],
+  "properties": {
+    "schema": {"const": 1},
+    "submission_id": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+    "name": {"$ref": "#/$defs/text", "maxLength": 120},
+    "contributor": {"$ref": "#/$defs/text", "maxLength": 120},
+    "submitted_on": {"type": "string", "format": "date"},
+    "source": {
+      "type": "object", "additionalProperties": false, "required": ["type", "url", "stable_id"],
+      "properties": {
+        "type": {"enum": ["website", "social_media", "family_recipe", "photo", "pdf", "other"]},
+        "url": {"type": ["string", "null"], "format": "uri", "pattern": "^https?://"},
+        "stable_id": {"type": ["string", "null"], "minLength": 1}
+      }
+    },
+    "rights": {"enum": ["private_only", "metadata_allowed", "unknown"]},
+    "status": {
+      "type": "object", "additionalProperties": false, "required": ["validation", "publication"],
+      "properties": {"validation": {"const": "submitted"}, "publication": {"const": "pending"}}
+    },
+    "recipeServings": {"type": ["number", "null"], "exclusiveMinimum": 0},
+    "prep_minutes": {"type": ["integer", "null"], "minimum": 0},
+    "cook_minutes": {"type": ["integer", "null"], "minimum": 0},
+    "recipeIngredient": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["food", "quantity", "unit", "note"],
+        "properties": {
+          "food": {
+            "type": "object", "additionalProperties": false, "required": ["name"],
+            "properties": {"name": {"$ref": "#/$defs/text"}, "id": {"type": ["string", "null"], "format": "uuid"}}
+          },
+          "quantity": {"type": ["number", "null"], "exclusiveMinimum": 0},
+          "unit": {
+            "type": ["object", "null"], "additionalProperties": false, "required": ["name"],
+            "properties": {"name": {"$ref": "#/$defs/text"}}
+          },
+          "note": {"type": ["string", "null"]},
+          "optional": {"type": "boolean"}
+        }
+      }
+    },
+    "recipeInstructions": {
+      "type": "array", "minItems": 1,
+      "items": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {"text": {"$ref": "#/$defs/text"}}}
+    },
+    "meal_type": {"enum": ["breakfast", "lunch", "dinner", "side", "snack", "dessert", "drink", null]},
+    "methods": {
+      "type": "array", "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "basis"],
+        "properties": {
+          "name": {"enum": ["Slow Cooker", "Stovetop", "Oven", "Pressure Cooker", "Air Fryer", "Grill", "No Cook", "Microwave", "Blender"]},
+          "basis": {"enum": ["verified", "creator_reported", "estimated"]}
+        }
+      }
+    },
+    "meal_prep": {"$ref": "#/$defs/suitability"},
+    "freezer": {"$ref": "#/$defs/suitability"},
+    "nutrition": {
+      "type": "object", "additionalProperties": false, "required": ["calories", "protein_g", "basis"],
+      "properties": {
+        "calories": {"type": ["number", "null"], "minimum": 0},
+        "protein_g": {"type": ["number", "null"], "minimum": 0},
+        "basis": {"enum": ["verified", "creator_reported", "estimated", "unknown"]}
+      }
+    },
+    "duplicate_refs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "suitability": {
+      "type": "object", "additionalProperties": false, "required": ["value", "basis"],
+      "properties": {
+        "value": {"type": ["boolean", "null"]},
+        "basis": {"enum": ["verified", "creator_reported", "estimated", "unknown"]}
+      }
+    }
+  }
+}
