@@ -95,6 +95,20 @@ class LibrarySyncTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "checksum"):
                 load_detail(path, self.row, catalog, drive_location={**location, "sha256": "wrong"})
 
+    def test_connector_json_verifies_canonical_content_only(self):
+        self.row.update(servings=None)
+        self.detail["recipeInstructions"][0]["text"] = "Add café seasoning."
+        payload = encoded(self.detail)
+        location = {"sha256": sha(payload), "revision": "2026-11-17"}
+        with TemporaryDirectory() as directory:
+            path = Path(directory, ID + ".json")
+            path.write_text(json.dumps({**self.detail, "retrieved_at": "timestamp"}, indent=2))
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                load_detail(path, self.row, {}, drive_location=location)
+            loaded = load_detail(path, self.row, {}, drive_location=location, connector_json=True)
+            self.assertNotIn("retrieved_at", loaded)
+            self.assertEqual(loaded["recipeInstructions"], self.detail["recipeInstructions"])
+
     def test_family_exact_revision(self):
         document = {"submission_id": ID, "recipeIngredient": [{"quantity": 2}],
                     "recipeInstructions": [{"text": "A fixture"}]}

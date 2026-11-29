@@ -54,8 +54,7 @@ def search(recipes, inverted, catalog, pantry, *, possible=(), method=None,
     confirmed = set(pantry)
     groups = (possible.values() if isinstance(possible, dict)
               else ([food] for food in possible))
-    groups = [set(group) - confirmed for group in groups]
-    groups = [group for group in groups if group]
+    groups = {frozenset(group) - confirmed for group in groups} - {frozenset()}
     requested = confirmed.union(*groups)
     posting = {food: set(inverted.get(food, ())) for food in requested}
     candidates = set().union(*posting.values())
@@ -106,12 +105,16 @@ def search(recipes, inverted, catalog, pantry, *, possible=(), method=None,
     return results[:limit]
 
 
-def load_detail(path, recipe, catalog, *, broad=None, drive_location=None):
+def load_detail(path, recipe, catalog, *, broad=None, drive_location=None, connector_json=False):
     """Read a selected, user-authorized Mealie or import JSON file."""
     data = Path(path).read_bytes()
+    detail = json.loads(data)
+    if connector_json:
+        detail.pop("retrieved_at", None)
+        data = (json.dumps(detail, sort_keys=True, separators=(",", ":"),
+                           ensure_ascii=False) + "\n").encode("utf-8")
     if drive_location and hashlib.sha256(data).hexdigest() != drive_location["sha256"]:
         raise ValueError("Verified Drive recipe checksum does not match")
-    detail = json.loads(data)
     if recipe.get("collection") in {"family", "own"}:
         from family import validate
 

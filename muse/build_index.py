@@ -22,11 +22,24 @@ STAPLES = {"salt", "black pepper", "water", "olive oil", "garlic powder", "onion
 
 # Search suggestions only. Keep canonical variants distinct in exact matching,
 # grocery math and pantry deductions.
+THIGH_VARIANTS = {"chicken thigh", "boneless skinless chicken thigh", "skinless chicken thigh"}
+CHEDDAR_VARIANTS = {
+    "cheddar", "cheddar cheese", "2% cheddar", "reduced-fat cheddar", "low-fat cheddar",
+    "fat-free cheddar", "sharp cheddar", "extra sharp cheddar cheese", "white cheddar",
+}
 DISCOVERY = {
-    "chicken thigh": {"boneless skinless chicken thigh"},
-    "chicken thighs": {"boneless skinless chicken thigh"},
-    "cheddar": {"2% cheddar", "reduced-fat cheddar", "fat-free cheddar"},
-    "cottage cheese": {"2% cottage cheese", "fat-free cottage cheese"},
+    "chicken thigh": THIGH_VARIANTS,
+    "chicken thighs": THIGH_VARIANTS,
+    "cheddar": CHEDDAR_VARIANTS,
+    "cheddar cheese": CHEDDAR_VARIANTS,
+    "shredded cheddar": CHEDDAR_VARIANTS,
+    "shredded cheddar cheese": CHEDDAR_VARIANTS,
+    "cottage cheese": {"cottage cheese", "2% cottage cheese", "low-fat cottage cheese",
+                       "fat-free cottage cheese"},
+    # There is no frozen-specific ID in the current public catalog. These are
+    # possible substitutions for discovery, never exact pantry deductions.
+    "frozen broccoli": {"broccoli", "broccoli florets", "frozen broccoli", "frozen broccoli florets"},
+    "frozen broccoli florets": {"broccoli", "broccoli florets", "frozen broccoli", "frozen broccoli florets"},
 }
 REVIEW_ALIASES = {
     "ancho chile", "cayenne", "fresh fruit", "green chile", "minced garlic",

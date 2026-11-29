@@ -64,9 +64,33 @@ class MuseExperiment(unittest.TestCase):
         self.assertNotEqual(self.food("2% cottage cheese"), self.food("fat-free cottage cheese"))
         self.assertNotEqual(self.food("1/3-fat cream cheese"), self.food("cream cheese"))
 
+    def test_broad_terms_preserve_identity(self):
+        terms = self.index["discovery-terms.json"]
+        broccoli = self.food("broccoli")
+        self.assertIn(broccoli, terms["frozen broccoli"])
+        self.assertEqual(resolve_food("frozen broccoli", self.catalog), [])
+        self.assertEqual(terms["cheddar cheese"], terms["cheddar"])
+        for name in ["2% cheddar", "fat-free cheddar", "cheddar cheese"]:
+            self.assertIn(self.food(name), terms["cheddar cheese"])
+        self.assertNotIn(self.food("cheddar cheese powder"), terms["cheddar cheese"])
+        self.assertNotIn(self.food("ground chicken thigh"), terms["chicken thighs"])
+        postings = self.index["ingredient-index.json"]
+        one = search(self.rows, postings, self.catalog, [], possible={"cheddar": terms["cheddar"]})
+        both = search(self.rows, postings, self.catalog, [], possible={
+            "cheddar": terms["cheddar"], "cheddar cheese": terms["cheddar cheese"],
+        })
+        self.assertEqual(one, both)
+
     def test_report_totals_and_scaling(self):
         burritos = load_detail(self.fixtures["burritos"], self.fixture_row("burritos"), self.catalog)
         dip = load_detail(self.fixtures["dip"], self.fixture_row("dip"), self.catalog)
+        self.assertIsNone(dip["recipeServings"])
+        estimates = [line for line in dip["recipeIngredient"]
+                     if line["food"]["name"] in {"2% cheddar", "1/3-fat cream cheese"}]
+        self.assertEqual(len(estimates), 2)
+        for line in estimates:
+            self.assertEqual(line["quantity"], 227)
+            self.assertIn("estimated", line["note"])
         pantry = [(self.food("boneless skinless chicken thigh"), 500, "gram"),
                   (self.food("2% cottage cheese"), 200, "gram")]
         output = aggregate([("burritos", burritos, 7), ("dip", dip, None)], pantry)
