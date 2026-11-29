@@ -1,6 +1,6 @@
 # Muse data and reference functions
 
-The public files support discovery from a phone. A complete recipe requires a separately authorized copy. No Mealie process is needed by Muse. The live Mealie record is the build-time cooking authority. Drive artifacts provide migration provenance. Use import record IDs for reconciliation, and retain the variation and revision date when selecting a personal adaptation.
+The public files support discovery from a phone. Retrieve complete recipes through the authorized [current Drive library and manifest](CURRENT_LIBRARY.md). No Mealie process is needed by Muse. The live Mealie record is the build-time cooking authority. Drive artifacts provide migration provenance. Use import record IDs for reconciliation, and retain the variation and revision date when selecting a personal adaptation.
 
 ## Build and verify
 
@@ -88,3 +88,5 @@ The authenticated folder metadata showed Family Recipe Submissions as a child of
 For a phone trial, have a family member use the playbook to upload a synthetic or authorized recipe. Verify the UUID, MIME type, link readback, and immediate private use. Check that it stays out of public search. Run the local reviewer against that download. To test publication without exposing the recipe, approve it in a temporary private review directory and build into a temporary output directory.
 
 The [weekly review runbook](WEEKLY_REVIEW.md) describes optional unattended review, private indexing, publication, and notifications. After activation the weekly ledger records new approvals. The manual local build remains useful for independent validation and previews.
+
+See the [current recipe library runbook](CURRENT_LIBRARY.md) for authorized full-recipe lookup, revision checks, and refreshing the Drive mirror.
